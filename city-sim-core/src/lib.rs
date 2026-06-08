@@ -10,6 +10,10 @@ pub mod world;
 pub use engine::SimulationEngine;
 pub use render_snapshot::{
     RenderEvent, RenderId, RenderIntent, RenderLocation, RenderPerson, RenderPlace,
-    RenderPlaceKind, RenderQueues, RenderSnapshot,
+    RenderPlaceKind, RenderPoint, RenderQueues, RenderRoadEdge, RenderRoadKind, RenderRoadNode,
+    RenderSnapshot,
 };
-pub use world::{Location, Person, PersonId, PersonIntent, Place, PlaceId, PlaceKind, World};
+pub use world::{
+    Location, MapPosition, Person, PersonId, PersonIntent, Place, PlaceId, PlaceKind, RoadEdge,
+    RoadEdgeId, RoadKind, RoadNode, RoadNodeId, World,
+};

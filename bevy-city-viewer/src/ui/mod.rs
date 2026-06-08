@@ -8,7 +8,7 @@ use bevy::input_focus::InputFocus;
 use bevy::prelude::*;
 use city_sim_core::{RenderIntent, RenderLocation, RenderPlaceKind, RenderSnapshot};
 
-use crate::SimulationState;
+use crate::{CameraControlState, SimulationState};
 use hud::spawn_game_hud;
 use menu::{
     spawn_main_menu, spawn_main_menu_modal, spawn_pause_menu, spawn_settings_modal, ModalKind,
@@ -43,7 +43,7 @@ impl UiState {
 impl Default for UiState {
     fn default() -> Self {
         Self {
-            screen: UiScreen::MainMenu,
+            screen: UiScreen::Playing,
             dirty: true,
             settings_camera_inertia: true,
             settings_city_sound: false,
@@ -195,6 +195,7 @@ pub(crate) enum LiveStatusKind {
     Working,
     Arrived,
     Performance,
+    Zoom,
 }
 
 #[derive(Component)]
@@ -374,6 +375,7 @@ pub(crate) fn rebuild_ui(
     fonts: Res<UiFonts>,
     roots: Query<Entity, With<UiRoot>>,
     sim: Res<SimulationState>,
+    camera_state: Res<CameraControlState>,
 ) {
     if !ui.dirty {
         return;
@@ -392,9 +394,11 @@ pub(crate) fn rebuild_ui(
         UiScreen::NewCity => spawn_main_menu_modal(&mut commands, &fonts, ModalKind::NewCity),
         UiScreen::LoadCity => spawn_main_menu_modal(&mut commands, &fonts, ModalKind::LoadCity),
         UiScreen::Settings => spawn_settings_modal(&mut commands, &fonts, &ui),
-        UiScreen::Playing => spawn_game_hud(&mut commands, &fonts, &snapshot, &ui, false),
+        UiScreen::Playing => {
+            spawn_game_hud(&mut commands, &fonts, &snapshot, &ui, &camera_state, false)
+        }
         UiScreen::PauseMenu => {
-            spawn_game_hud(&mut commands, &fonts, &snapshot, &ui, true);
+            spawn_game_hud(&mut commands, &fonts, &snapshot, &ui, &camera_state, true);
             spawn_pause_menu(&mut commands, &fonts);
         }
     }
@@ -405,6 +409,7 @@ pub(crate) fn rebuild_ui(
 pub(crate) fn update_live_status_text(
     ui: Res<UiState>,
     sim: Res<SimulationState>,
+    camera_state: Res<CameraControlState>,
     mut texts: Query<(&LiveStatusText, &mut Text)>,
 ) {
     if !matches!(ui.screen, UiScreen::Playing | UiScreen::PauseMenu) {
@@ -414,12 +419,16 @@ pub(crate) fn update_live_status_text(
     let snapshot = sim.snapshot();
     let metrics = hud_metrics(&snapshot);
     for (live, mut text) in &mut texts {
-        text.0 = live_status_text(
-            live.kind,
-            &snapshot,
-            &metrics,
-            matches!(ui.screen, UiScreen::PauseMenu),
-        );
+        text.0 = if live.kind == LiveStatusKind::Zoom {
+            format!("{}", camera_state.zoom_percent)
+        } else {
+            live_status_text(
+                live.kind,
+                &snapshot,
+                &metrics,
+                matches!(ui.screen, UiScreen::PauseMenu),
+            )
+        };
     }
 }
 
@@ -469,13 +478,13 @@ pub(super) fn hud_metrics(snapshot: &RenderSnapshot) -> HudMetrics {
         .persons
         .iter()
         .filter(|person| {
-            let RenderLocation::AtPlace(place_id) = person.location else {
+            let RenderLocation::AtPlace(place_id) = &person.location else {
                 return false;
             };
             snapshot
                 .places
                 .iter()
-                .any(|place| place.place_id == place_id && place.kind == RenderPlaceKind::Work)
+                .any(|place| place.place_id == *place_id && place.kind == RenderPlaceKind::Work)
         })
         .count();
     HudMetrics {
@@ -483,7 +492,7 @@ pub(super) fn hud_metrics(snapshot: &RenderSnapshot) -> HudMetrics {
         walking: snapshot
             .persons
             .iter()
-            .filter(|person| matches!(person.location, RenderLocation::OnTrip { .. }))
+            .filter(|person| matches!(&person.location, RenderLocation::OnTrip { .. }))
             .count(),
         waiting: snapshot
             .persons
@@ -529,6 +538,7 @@ pub(super) fn live_status_text(
             (snapshot.queues.pending_queries + snapshot.queues.pending_responses).min(99),
             SIM_STEP_SECONDS * 1000.0 / f32::from(8_u8)
         ),
+        LiveStatusKind::Zoom => "100".to_owned(),
     }
 }
 

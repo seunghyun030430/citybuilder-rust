@@ -328,6 +328,8 @@ mod tests {
 
         assert_eq!(snapshot.tick, engine.time.current_tick());
         assert_eq!(snapshot.places.len(), 2);
+        assert!(!snapshot.road_nodes.is_empty());
+        assert!(!snapshot.road_edges.is_empty());
         assert_eq!(snapshot.persons.len(), 1);
         assert_eq!(
             snapshot.queues.pending_queries,
@@ -339,5 +341,12 @@ mod tests {
         );
         assert_eq!(snapshot.persons[0].person_id, engine.world.persons[0].id);
         assert_eq!(snapshot.places[0].place_id, engine.world.places[0].id);
+        assert_eq!(
+            snapshot.places[0].position,
+            engine
+                .world
+                .place_position(engine.world.places[0].id)
+                .into()
+        );
     }
 }

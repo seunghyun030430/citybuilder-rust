@@ -19,6 +19,7 @@ Rust 네이티브 코어의 원천 문서 위키다.
 ## Current
 
 - [native-simulation-engine-terms.md](current/native-simulation-engine-terms.md)
+- [bevy-viewer-knowledge.md](current/bevy-viewer-knowledge.md)
 
 ## Drafts
 

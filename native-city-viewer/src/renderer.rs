@@ -1,5 +1,5 @@
 use crate::font::draw_text;
-use crate::layout::{person_position, CityLayout, Vec2};
+use crate::layout::{person_position, render_point, CityLayout, Vec2};
 use crate::simulation::SIM_STEP_SECONDS;
 use city_sim_core::{PlaceId, RenderIntent, RenderLocation, RenderPlaceKind, RenderSnapshot};
 use std::cmp::{max, min};
@@ -63,7 +63,7 @@ pub fn render_city(
     };
     frame.clear(rgb(26, 62, 42));
     draw_grid(&mut frame, camera);
-    draw_road(&mut frame, layout, camera);
+    draw_roads(&mut frame, snapshot, camera);
     draw_places(&mut frame, snapshot, layout, camera);
     draw_people(&mut frame, snapshot, layout, camera, elapsed_secs);
     draw_hud(&mut frame, snapshot, paused);
@@ -104,17 +104,47 @@ fn draw_grid(frame: &mut Frame<'_>, camera: &Camera) {
     }
 }
 
-fn draw_road(frame: &mut Frame<'_>, layout: &CityLayout, camera: &Camera) {
-    if layout.place_positions.len() < 2 {
-        return;
+fn draw_roads(frame: &mut Frame<'_>, snapshot: &RenderSnapshot, camera: &Camera) {
+    for edge in &snapshot.road_edges {
+        for segment in edge.path.windows(2) {
+            let from = render_point(segment[0]);
+            let to = render_point(segment[1]);
+            let (x0, y0) = camera.world_to_screen(from, frame.width as f32, frame.height as f32);
+            let (x1, y1) = camera.world_to_screen(to, frame.width as f32, frame.height as f32);
+            frame.line(
+                x0,
+                y0,
+                x1,
+                y1,
+                rgb(189, 183, 166),
+                (edge.road_width_m * 1.2).round() as i32,
+            );
+            frame.line(
+                x0,
+                y0,
+                x1,
+                y1,
+                rgb(47, 55, 64),
+                (edge.carriageway_width_m * 1.2).round() as i32,
+            );
+            frame.line(x0, y0, x1, y1, rgb(250, 204, 21), 1);
+        }
     }
 
-    let first = layout.place_positions[0];
-    let last = layout.place_positions[layout.place_positions.len() - 1];
-    let (x0, y0) = camera.world_to_screen(first, frame.width as f32, frame.height as f32);
-    let (x1, y1) = camera.world_to_screen(last, frame.width as f32, frame.height as f32);
-    frame.line(x0, y0, x1, y1, rgb(38, 45, 52), 18);
-    frame.line(x0, y0, x1, y1, rgb(205, 199, 176), 3);
+    for node in &snapshot.road_nodes {
+        let position = render_point(node.position);
+        let (x, y) = camera.world_to_screen(position, frame.width as f32, frame.height as f32);
+        frame.circle(
+            x,
+            y,
+            if node.has_signal { 5 } else { 3 },
+            if node.has_signal {
+                rgb(237, 68, 61)
+            } else {
+                rgb(171, 166, 148)
+            },
+        );
+    }
 }
 
 fn draw_places(
@@ -151,12 +181,15 @@ fn draw_people(
     elapsed_secs: f32,
 ) {
     for person in &snapshot.persons {
-        if let RenderLocation::OnTrip { from, to } = person.location {
-            let start = layout.place_positions[from.0];
-            let end = layout.place_positions[to.0];
-            let (x0, y0) = camera.world_to_screen(start, frame.width as f32, frame.height as f32);
-            let (x1, y1) = camera.world_to_screen(end, frame.width as f32, frame.height as f32);
-            frame.line(x0, y0, x1, y1, rgb(57, 183, 232), 4);
+        if let RenderLocation::OnTrip { path, .. } = &person.location {
+            for segment in path.windows(2) {
+                let start = render_point(segment[0]);
+                let end = render_point(segment[1]);
+                let (x0, y0) =
+                    camera.world_to_screen(start, frame.width as f32, frame.height as f32);
+                let (x1, y1) = camera.world_to_screen(end, frame.width as f32, frame.height as f32);
+                frame.line(x0, y0, x1, y1, rgb(57, 183, 232), 4);
+            }
         }
 
         let position = person_position(snapshot, layout, person.person_id.0, elapsed_secs);

@@ -57,10 +57,15 @@ impl<'a> PacketSystem<ApplicationContext<'a>, ApplicationQuery, ApplicationRespo
     ) -> Option<Packet<ApplicationResponse>> {
         let ApplicationQuery::Navigation(nav) = query.payload;
 
-        let origin = context.world.place(nav.origin);
-        let destination = context.world.place(nav.destination);
-        let cell_distance = origin.traffic_cell.abs_diff(destination.traffic_cell) as f32;
-        let meters = 500.0 + cell_distance * 120.0;
+        let meters = context
+            .world
+            .road_distance_between_places(nav.origin, nav.destination)
+            .unwrap_or_else(|| {
+                let origin = context.world.place(nav.origin);
+                let destination = context.world.place(nav.destination);
+                let cell_distance = origin.traffic_cell.abs_diff(destination.traffic_cell) as f32;
+                500.0 + cell_distance * 120.0
+            });
         let estimated_seconds =
             (meters / context.observation.traffic.average_speed_mps).round() as u32;
 

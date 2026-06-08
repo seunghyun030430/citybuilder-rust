@@ -9,18 +9,20 @@ use super::{
     tool_panel_title, ButtonTone, HudMetrics, LiveStatusKind, LiveStatusText, MenuAction,
     MenuButton, MenuIcon, ToolCategory, ToolPanel, UiFonts, UiRoot, UiState,
 };
+use crate::CameraControlState;
 
 pub(super) fn spawn_game_hud(
     commands: &mut Commands,
     fonts: &UiFonts,
     snapshot: &RenderSnapshot,
     ui: &UiState,
+    camera_state: &CameraControlState,
     paused: bool,
 ) {
     commands
         .spawn((root_node(), BackgroundColor(Color::NONE), UiRoot))
         .with_children(|root| {
-            spawn_category_shelf(root, fonts, ui);
+            spawn_category_shelf(root, fonts, ui, camera_state);
             spawn_status_bar(root, fonts, snapshot, ui, paused);
             spawn_performance_readout(root, fonts, snapshot);
             if ui.panel_open {
@@ -29,7 +31,12 @@ pub(super) fn spawn_game_hud(
         });
 }
 
-fn spawn_category_shelf(root: &mut ChildSpawnerCommands<'_>, fonts: &UiFonts, ui: &UiState) {
+fn spawn_category_shelf(
+    root: &mut ChildSpawnerCommands<'_>,
+    fonts: &UiFonts,
+    ui: &UiState,
+    camera_state: &CameraControlState,
+) {
     root.spawn((
         Node {
             position_type: PositionType::Absolute,
@@ -203,7 +210,7 @@ fn spawn_category_shelf(root: &mut ChildSpawnerCommands<'_>, fonts: &UiFonts, ui
                         ButtonTone::Normal,
                     );
                 }
-                spawn_zoom_chip(tools, fonts);
+                spawn_zoom_chip(tools, fonts, camera_state);
             });
     });
 }
@@ -679,7 +686,11 @@ fn spawn_compact_metric(
         });
 }
 
-fn spawn_zoom_chip(parent: &mut ChildSpawnerCommands<'_>, fonts: &UiFonts) {
+fn spawn_zoom_chip(
+    parent: &mut ChildSpawnerCommands<'_>,
+    fonts: &UiFonts,
+    camera_state: &CameraControlState,
+) {
     parent
         .spawn((
             Node {
@@ -699,7 +710,18 @@ fn spawn_zoom_chip(parent: &mut ChildSpawnerCommands<'_>, fonts: &UiFonts) {
         ))
         .with_children(|chip| {
             spawn_icon(chip, MenuIcon::Zoom, text_secondary(), 14.0);
-            spawn_text(chip, fonts, "100", 10.0, text_secondary());
+            chip.spawn((
+                Text::new(format!("{}", camera_state.zoom_percent)),
+                TextFont {
+                    font: fonts.primary.clone().unwrap_or_default(),
+                    font_size: 10.0,
+                    ..default()
+                },
+                TextColor(text_secondary()),
+                LiveStatusText {
+                    kind: LiveStatusKind::Zoom,
+                },
+            ));
         });
 }
 

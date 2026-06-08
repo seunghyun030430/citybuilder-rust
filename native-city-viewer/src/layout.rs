@@ -1,6 +1,6 @@
-use city_sim_core::{RenderLocation, RenderSnapshot};
+use city_sim_core::{RenderLocation, RenderPoint, RenderSnapshot};
 
-const PLACE_SPACING: f32 = 140.0;
+const MAP_SCALE: f32 = 0.64;
 
 #[derive(Debug, Copy, Clone)]
 pub struct Vec2 {
@@ -26,13 +26,10 @@ pub struct CityLayout {
 }
 
 pub fn build_layout(snapshot: &RenderSnapshot) -> CityLayout {
-    let count = snapshot.places.len().max(1);
-    let start = -((count - 1) as f32 * PLACE_SPACING) * 0.5;
     let place_positions = snapshot
         .places
         .iter()
-        .enumerate()
-        .map(|(index, _)| Vec2::new(start + index as f32 * PLACE_SPACING, 0.0))
+        .map(|place| render_point(place.position))
         .collect();
 
     CityLayout { place_positions }
@@ -45,13 +42,46 @@ pub fn person_position(
     elapsed_secs: f32,
 ) -> Vec2 {
     let citizen = &snapshot.persons[person_id];
-    match citizen.location {
+    match &citizen.location {
         RenderLocation::AtPlace(place) => layout.place_positions[place.0],
-        RenderLocation::OnTrip { from, to } => {
-            let origin = layout.place_positions[from.0];
-            let destination = layout.place_positions[to.0];
-            let progress = ((elapsed_secs * 0.35).sin() + 1.0) * 0.5;
-            origin.lerp(destination, progress)
-        }
+        RenderLocation::OnTrip { path, .. } => sample_path(path, elapsed_secs),
     }
+}
+
+pub fn render_point(point: RenderPoint) -> Vec2 {
+    Vec2::new(point.x as f32 * MAP_SCALE, -(point.z as f32) * MAP_SCALE)
+}
+
+fn sample_path(path: &[RenderPoint], elapsed_secs: f32) -> Vec2 {
+    if path.is_empty() {
+        return Vec2::new(0.0, 0.0);
+    }
+    if path.len() == 1 {
+        return render_point(path[0]);
+    }
+    let points: Vec<Vec2> = path.iter().copied().map(render_point).collect();
+    let segment_lengths: Vec<f32> = points
+        .windows(2)
+        .map(|segment| {
+            let dx = segment[1].x - segment[0].x;
+            let dy = segment[1].y - segment[0].y;
+            (dx * dx + dy * dy).sqrt()
+        })
+        .collect();
+    let total_length: f32 = segment_lengths.iter().sum();
+    if total_length <= f32::EPSILON {
+        return points[0];
+    }
+
+    let progress = ((elapsed_secs * 0.35).sin() + 1.0) * 0.5;
+    let target = total_length * progress;
+    let mut traveled = 0.0;
+    for (index, length) in segment_lengths.iter().copied().enumerate() {
+        if traveled + length >= target {
+            let t = ((target - traveled) / length).clamp(0.0, 1.0);
+            return points[index].lerp(points[index + 1], t);
+        }
+        traveled += length;
+    }
+    points[points.len() - 1]
 }

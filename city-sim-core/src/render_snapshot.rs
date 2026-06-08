@@ -1,10 +1,15 @@
-use crate::world::{Location, PersonId, PersonIntent, PlaceId, PlaceKind, World};
+use crate::world::{
+    Location, MapPosition, PersonId, PersonIntent, PlaceId, PlaceKind, RoadEdge, RoadEdgeId,
+    RoadKind, RoadNode, RoadNodeId, World,
+};
 use time::Tick;
 
 #[derive(Debug, Clone)]
 pub struct RenderSnapshot {
     pub tick: Tick,
     pub places: Vec<RenderPlace>,
+    pub road_nodes: Vec<RenderRoadNode>,
+    pub road_edges: Vec<RenderRoadEdge>,
     pub persons: Vec<RenderPerson>,
     pub queues: RenderQueues,
     pub last_event: Option<RenderEvent>,
@@ -19,8 +24,22 @@ impl RenderSnapshot {
     ) -> Self {
         Self {
             tick,
-            places: world.places.iter().map(RenderPlace::from).collect(),
-            persons: world.persons.iter().map(RenderPerson::from).collect(),
+            places: world
+                .places
+                .iter()
+                .map(|place| RenderPlace::from_world(world, place))
+                .collect(),
+            road_nodes: world.road_nodes.iter().map(RenderRoadNode::from).collect(),
+            road_edges: world
+                .road_edges
+                .iter()
+                .map(|edge| RenderRoadEdge::from_world(world, edge))
+                .collect(),
+            persons: world
+                .persons
+                .iter()
+                .map(|person| RenderPerson::from_world(world, person))
+                .collect(),
             queues: RenderQueues {
                 pending_queries,
                 pending_responses,
@@ -34,6 +53,23 @@ impl RenderSnapshot {
 pub enum RenderId {
     Person(PersonId),
     Place(PlaceId),
+    RoadNode(RoadNodeId),
+    RoadSegment(RoadEdgeId, usize),
+}
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub struct RenderPoint {
+    pub x: i32,
+    pub z: i32,
+}
+
+impl From<MapPosition> for RenderPoint {
+    fn from(position: MapPosition) -> Self {
+        Self {
+            x: position.x,
+            z: position.z,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -43,16 +79,20 @@ pub struct RenderPlace {
     pub name: String,
     pub kind: RenderPlaceKind,
     pub traffic_cell: u16,
+    pub road_node: RoadNodeId,
+    pub position: RenderPoint,
 }
 
-impl From<&crate::world::Place> for RenderPlace {
-    fn from(place: &crate::world::Place) -> Self {
+impl RenderPlace {
+    fn from_world(world: &World, place: &crate::world::Place) -> Self {
         Self {
             id: RenderId::Place(place.id),
             place_id: place.id,
             name: place.name.clone(),
             kind: place.kind.into(),
             traffic_cell: place.traffic_cell,
+            road_node: place.road_node,
+            position: world.place_position(place.id).into(),
         }
     }
 }
@@ -73,6 +113,82 @@ impl From<PlaceKind> for RenderPlaceKind {
 }
 
 #[derive(Debug, Clone)]
+pub struct RenderRoadNode {
+    pub id: RenderId,
+    pub node_id: RoadNodeId,
+    pub name: String,
+    pub position: RenderPoint,
+    pub has_signal: bool,
+}
+
+impl From<&RoadNode> for RenderRoadNode {
+    fn from(node: &RoadNode) -> Self {
+        Self {
+            id: RenderId::RoadNode(node.id),
+            node_id: node.id,
+            name: node.name.clone(),
+            position: node.position.into(),
+            has_signal: node.has_signal,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct RenderRoadEdge {
+    pub edge_id: RoadEdgeId,
+    pub name: String,
+    pub from: RoadNodeId,
+    pub to: RoadNodeId,
+    pub path: Vec<RenderPoint>,
+    pub kind: RenderRoadKind,
+    pub lanes_per_direction: u8,
+    pub speed_limit_kph: u16,
+    pub has_sidewalks: bool,
+    pub road_width_m: f32,
+    pub carriageway_width_m: f32,
+}
+
+impl RenderRoadEdge {
+    fn from_world(world: &World, edge: &RoadEdge) -> Self {
+        let path = world
+            .road_edge_path(edge, edge.from)
+            .into_iter()
+            .map(RenderPoint::from)
+            .collect();
+        Self {
+            edge_id: edge.id,
+            name: edge.name.clone(),
+            from: edge.from,
+            to: edge.to,
+            path,
+            kind: edge.kind.into(),
+            lanes_per_direction: edge.lanes_per_direction,
+            speed_limit_kph: edge.speed_limit_kph,
+            has_sidewalks: edge.has_sidewalks,
+            road_width_m: road_width_m(edge),
+            carriageway_width_m: carriageway_width_m(edge),
+        }
+    }
+}
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum RenderRoadKind {
+    Street,
+    Curved,
+    Roundabout,
+}
+
+impl From<RoadKind> for RenderRoadKind {
+    fn from(kind: RoadKind) -> Self {
+        match kind {
+            RoadKind::Street => Self::Street,
+            RoadKind::Curved => Self::Curved,
+            RoadKind::Roundabout => Self::Roundabout,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
 pub struct RenderPerson {
     pub id: RenderId,
     pub person_id: PersonId,
@@ -83,31 +199,43 @@ pub struct RenderPerson {
     pub intent: RenderIntent,
 }
 
-impl From<&crate::world::Person> for RenderPerson {
-    fn from(person: &crate::world::Person) -> Self {
+impl RenderPerson {
+    fn from_world(world: &World, person: &crate::world::Person) -> Self {
         Self {
             id: RenderId::Person(person.id),
             person_id: person.id,
             name: person.name.clone(),
             home: person.home,
             work: person.work,
-            location: person.location.into(),
+            location: RenderLocation::from_world(world, person.location),
             intent: (&person.intent).into(),
         }
     }
 }
 
-#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RenderLocation {
     AtPlace(PlaceId),
-    OnTrip { from: PlaceId, to: PlaceId },
+    OnTrip {
+        from: PlaceId,
+        to: PlaceId,
+        path: Vec<RenderPoint>,
+    },
 }
 
-impl From<Location> for RenderLocation {
-    fn from(location: Location) -> Self {
+impl RenderLocation {
+    fn from_world(world: &World, location: Location) -> Self {
         match location {
             Location::AtPlace(place) => Self::AtPlace(place),
-            Location::OnTrip { from, to } => Self::OnTrip { from, to },
+            Location::OnTrip { from, to } => Self::OnTrip {
+                from,
+                to,
+                path: world
+                    .road_path_between_places(from, to)
+                    .into_iter()
+                    .map(RenderPoint::from)
+                    .collect(),
+            },
         }
     }
 }
@@ -161,4 +289,13 @@ impl From<&crate::world::Event> for RenderEvent {
             text: event.text.clone(),
         }
     }
+}
+
+fn road_width_m(edge: &RoadEdge) -> f32 {
+    carriageway_width_m(edge) + if edge.has_sidewalks { 8.0 } else { 0.0 }
+}
+
+fn carriageway_width_m(edge: &RoadEdge) -> f32 {
+    let lane_count = u32::from(edge.lanes_per_direction.max(1)) * 2;
+    lane_count as f32 * 3.2
 }
