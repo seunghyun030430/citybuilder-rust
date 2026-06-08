@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sim Trace Viewer</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <section class="topbar">
+        <div>
+          <h1>Sim Trace Viewer</h1>
+          <p>도메인 독립 패킷 trace를 객체 그래프로 시각화</p>
+        </div>
+        <div class="controls">
+          <button id="playPause" type="button">Pause</button>
+          <button id="restart" type="button">Restart</button>
+          <label>
+            Speed
+            <input id="speed" type="range" min="0.25" max="2" step="0.25" value="0.75" />
+          </label>
+        </div>
+      </section>
+
+      <section class="status">
+        <div>
+          <span>Tick</span>
+          <strong id="tickLabel">0</strong>
+        </div>
+        <div>
+          <span>Phase</span>
+          <strong id="phaseLabel">observe</strong>
+        </div>
+        <div>
+          <span>Query Queue</span>
+          <strong id="queryCount">0</strong>
+        </div>
+        <div>
+          <span>Response Queue</span>
+          <strong id="responseCount">0</strong>
+        </div>
+      </section>
+
+      <section class="tick-timeline" aria-label="tick phase timeline">
+        <div class="timeline-head">
+          <span>Tick Phase Flow</span>
+          <strong id="timelineTick">t0</strong>
+        </div>
+        <div class="timeline-track" id="tickTimeline"></div>
+      </section>
+
+      <section class="stage" id="stage" aria-label="packet flow stage">
+        <svg id="graphLinks" class="graph-links" aria-hidden="true"></svg>
+
+        <div class="graph-node store world" data-node="World" style="--x: 9%; --y: 50%">
+          <span>World</span>
+        </div>
+        <div class="graph-node system observer" data-node="Observer" style="--x: 29%; --y: 21%">
+          <span>Observer</span>
+        </div>
+        <div class="graph-node queue" data-node="QueryQueue" style="--x: 29%; --y: 77%">
+          <span>QueryQueue</span>
+          <b id="queryBubble">0</b>
+          <div class="queue-items" id="queryItems"></div>
+        </div>
+        <div class="graph-node system application" data-node="Applications" style="--x: 52%; --y: 77%">
+          <span>Applications</span>
+        </div>
+        <div class="graph-node queue" data-node="ResponseQueue" style="--x: 75%; --y: 77%">
+          <span>ResponseQueue</span>
+          <b id="responseBubble">0</b>
+          <div class="queue-items" id="responseItems"></div>
+        </div>
+        <div class="graph-node mailbox" data-node="ApplicationMailbox" style="--x: 91%; --y: 50%">
+          <span>ApplicationMailbox</span>
+        </div>
+        <div class="graph-node actor agent" data-node="Agent" style="--x: 75%; --y: 21%">
+          <span>Agent</span>
+        </div>
+        <div class="graph-node gate commit" data-node="Commit" style="--x: 52%; --y: 21%">
+          <span>Commit</span>
+        </div>
+      </section>
+
+      <section class="details">
+        <article>
+          <h2>Current Packet</h2>
+          <p id="packetLabel">city observation</p>
+          <pre id="packetDetail"></pre>
+        </article>
+        <article>
+          <h2>Event Log</h2>
+          <ol id="eventLog"></ol>
+        </article>
+      </section>
+    </main>
+    <script src="./trace-data.js"></script>
+    <script src="./sim-trace-viewer.js"></script>
+  </body>
+</html>

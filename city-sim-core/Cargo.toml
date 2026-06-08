@@ -1,0 +1,16 @@
+[package]
+name = "city-sim-core"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+packet = { path = "../packet" }
+sim-trace-core = { path = "../sim-trace-core" }
+time = { path = "../time" }
+
+[lib]
+path = "src/lib.rs"
+
+[[example]]
+name = "trace"
+path = "examples/trace.rs"

@@ -1,0 +1,9 @@
+[package]
+name = "native-city-viewer"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+city-sim-core = { path = "../city-sim-core" }
+softbuffer = "0.4.8"
+winit = "0.30.13"

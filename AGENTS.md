@@ -24,6 +24,7 @@ For non-trivial work, read in this order:
 ## Layout
 
 ```text
+bevy-city-viewer/       # Bevy 2D viewer/app consuming RenderSnapshot
 city-sim-core/          # native simulation core spike
 native-city-viewer/     # winit + softbuffer learning viewer
 packet/                 # packet/message runtime primitives
@@ -37,6 +38,7 @@ wiki/                   # source docs, drafts, decisions, hot notes
 
 ```sh
 cargo test
+cargo run -p bevy-city-viewer
 cargo run -p native-city-viewer
 cargo run -p city-sim-core --example trace
 ```

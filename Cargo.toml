@@ -1,0 +1,10 @@
+[workspace]
+members = [
+  "bevy-city-viewer",
+  "city-sim-core",
+  "native-city-viewer",
+  "packet",
+  "sim-trace-core",
+  "time",
+]
+resolver = "2"
