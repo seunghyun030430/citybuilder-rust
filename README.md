@@ -20,6 +20,10 @@ cargo test
 cargo run -p city-sim-core --example trace
 cargo run -p bevy-city-viewer
 cargo run -p native-city-viewer
+
+cargo install cargo-watch
+cargo watch -x "run -p bevy-city-viewer"
+
 ```
 
 ## Docs
