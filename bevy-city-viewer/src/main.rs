@@ -4,8 +4,8 @@ use bevy::input::mouse::{MouseMotion, MouseScrollUnit, MouseWheel};
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use city_sim_core::{
-    PersonId, RenderId, RenderLocation, RenderPlaceKind, RenderPoint, RenderSnapshot, RoadEdgeId,
-    RoadNodeId, SimulationEngine, World,
+    PersonId, RenderId, RenderIntent, RenderLocation, RenderPlaceKind, RenderPoint, RenderSnapshot,
+    RoadEdgeId, RoadNodeId, SimulationEngine, World,
 };
 use std::collections::{HashMap, HashSet};
 use ui::{UiScreen, UiState};
@@ -22,6 +22,15 @@ const CAMERA_MAX_SCALE: f32 = 3.5;
 const CAMERA_ZOOM_PER_LINE: f32 = 0.14;
 const CAMERA_ZOOM_PER_PIXEL: f32 = 0.0012;
 const HUD_POINTER_GUARD_PX: f32 = 92.0;
+const PERSON_BODY_SIZE: Vec2 = Vec2::new(7.0, 10.0);
+const PERSON_HEAD_RADIUS: f32 = 3.4;
+const PERSON_SHADOW_RADIUS: f32 = 6.8;
+const VEHICLE_LENGTH: f32 = 23.0;
+const VEHICLE_WIDTH: f32 = 12.0;
+const VEHICLE_CABIN_LENGTH: f32 = 8.5;
+const VEHICLE_CABIN_WIDTH: f32 = 8.0;
+const VEHICLE_WHEEL_RADIUS: f32 = 2.2;
+const VEHICLE_HEADLIGHT_RADIUS: f32 = 1.4;
 
 fn main() {
     App::new()
@@ -91,6 +100,10 @@ struct RoadRenderAssets {
     body: Handle<ColorMaterial>,
     carriageway: Handle<ColorMaterial>,
     signal: Handle<ColorMaterial>,
+    person_head: Handle<ColorMaterial>,
+    person_shadow: Handle<ColorMaterial>,
+    vehicle_wheel: Handle<ColorMaterial>,
+    vehicle_headlight: Handle<ColorMaterial>,
 }
 
 #[derive(Resource)]
@@ -124,6 +137,14 @@ enum SceneObjectId {
     RoadJunctionBody(RoadNodeId),
     RoadJunctionCarriageway(RoadNodeId),
     TrafficSignal(RoadNodeId),
+    PersonShadow(PersonId),
+    PersonBody(PersonId),
+    PersonHead(PersonId),
+    VehicleShadow(PersonId),
+    VehicleBody(PersonId),
+    VehicleCabin(PersonId),
+    VehicleWheel(PersonId, u8),
+    VehicleHeadlight(PersonId, u8),
 }
 
 fn setup(
@@ -141,6 +162,10 @@ fn setup(
         body: materials.add(ColorMaterial::from_color(road_body_color())),
         carriageway: materials.add(ColorMaterial::from_color(carriageway_color())),
         signal: materials.add(ColorMaterial::from_color(signal_color())),
+        person_head: materials.add(ColorMaterial::from_color(person_head_color())),
+        person_shadow: materials.add(ColorMaterial::from_color(actor_shadow_color())),
+        vehicle_wheel: materials.add(ColorMaterial::from_color(vehicle_wheel_color())),
+        vehicle_headlight: materials.add(ColorMaterial::from_color(vehicle_headlight_color())),
     });
 }
 
@@ -388,21 +413,16 @@ fn sync_snapshot(
         seen.insert(scene_id);
     }
 
-    for person in &snapshot.persons {
-        let scene_id = SceneObjectId::Render(person.id);
-        let position = person_position(&snapshot, person.person_id, state.accumulator);
-        let transform =
-            Transform::from_xyz(position.x, position.y, 5.0).with_scale(Vec3::new(14.0, 14.0, 1.0));
-        sync_sprite(
-            &mut commands,
-            &mut map,
-            &mut objects,
-            scene_id,
-            transform,
-            Color::srgb(0.9, 0.25, 0.23),
-        );
-        seen.insert(scene_id);
-    }
+    sync_people_and_vehicles(
+        &mut commands,
+        &mut map,
+        &road_assets,
+        &mut objects,
+        &mut mesh_objects,
+        &snapshot,
+        state.accumulator,
+        &mut seen,
+    );
 
     for (entity, object) in &object_ids {
         if !seen.contains(&object.scene_id) {
@@ -532,7 +552,7 @@ fn sync_roads(
                 position,
                 edge.road_width_m * ROAD_WIDTH_SCALE * 0.5,
                 0.6,
-                RoadCircleMaterial::Body,
+                &road_assets.body,
             );
             seen.insert(body_id);
 
@@ -546,7 +566,7 @@ fn sync_roads(
                 position,
                 edge.carriageway_width_m * ROAD_WIDTH_SCALE * 0.5,
                 0.8,
-                RoadCircleMaterial::Carriageway,
+                &road_assets.carriageway,
             );
             seen.insert(carriageway_id);
         }
@@ -569,7 +589,7 @@ fn sync_roads(
             position,
             road_width * 0.58,
             0.65,
-            RoadCircleMaterial::Body,
+            &road_assets.body,
         );
         seen.insert(body_id);
 
@@ -583,7 +603,7 @@ fn sync_roads(
             position,
             carriageway_width * 0.6,
             0.85,
-            RoadCircleMaterial::Carriageway,
+            &road_assets.carriageway,
         );
         seen.insert(carriageway_id);
 
@@ -598,18 +618,11 @@ fn sync_roads(
                 position + Vec2::new(road_width * 0.26, -road_width * 0.26),
                 2.5,
                 1.35,
-                RoadCircleMaterial::Signal,
+                &road_assets.signal,
             );
             seen.insert(signal_id);
         }
     }
-}
-
-#[derive(Debug, Copy, Clone)]
-enum RoadCircleMaterial {
-    Body,
-    Carriageway,
-    Signal,
 }
 
 fn sync_circle(
@@ -621,7 +634,7 @@ fn sync_circle(
     position: Vec2,
     radius: f32,
     z: f32,
-    material: RoadCircleMaterial,
+    material: &Handle<ColorMaterial>,
 ) {
     let transform =
         Transform::from_xyz(position.x, position.y, z).with_scale(Vec3::splat(radius.max(0.5)));
@@ -632,20 +645,206 @@ fn sync_circle(
         }
     }
 
-    let material = match material {
-        RoadCircleMaterial::Body => road_assets.body.clone(),
-        RoadCircleMaterial::Carriageway => road_assets.carriageway.clone(),
-        RoadCircleMaterial::Signal => road_assets.signal.clone(),
-    };
     let entity = commands
         .spawn((
             Mesh2d(road_assets.circle.clone()),
-            MeshMaterial2d(material),
+            MeshMaterial2d(material.clone()),
             transform,
             PresentationObject { scene_id },
         ))
         .id();
     map.by_scene_id.insert(scene_id, entity);
+}
+
+fn sync_people_and_vehicles(
+    commands: &mut Commands,
+    map: &mut PresentationEntities,
+    road_assets: &RoadRenderAssets,
+    objects: &mut Query<(&mut Transform, &mut Sprite), With<PresentationObject>>,
+    mesh_objects: &mut Query<&mut Transform, (With<PresentationObject>, Without<Sprite>)>,
+    snapshot: &RenderSnapshot,
+    accumulator: f32,
+    seen: &mut HashSet<SceneObjectId>,
+) {
+    for person in &snapshot.persons {
+        match &person.location {
+            RenderLocation::AtPlace(place) => {
+                let position = person_stand_position(snapshot, *place, person.person_id);
+                sync_person_marker(
+                    commands,
+                    map,
+                    road_assets,
+                    objects,
+                    mesh_objects,
+                    person.person_id,
+                    position,
+                    person_body_color(&person.intent),
+                    seen,
+                );
+            }
+            RenderLocation::OnTrip { path, .. } => {
+                let sample = sample_path(path, snapshot.tick, accumulator, person.person_id);
+                sync_vehicle_marker(
+                    commands,
+                    map,
+                    road_assets,
+                    objects,
+                    mesh_objects,
+                    person.person_id,
+                    sample,
+                    seen,
+                );
+            }
+        }
+    }
+}
+
+fn sync_person_marker(
+    commands: &mut Commands,
+    map: &mut PresentationEntities,
+    road_assets: &RoadRenderAssets,
+    objects: &mut Query<(&mut Transform, &mut Sprite), With<PresentationObject>>,
+    mesh_objects: &mut Query<&mut Transform, (With<PresentationObject>, Without<Sprite>)>,
+    person_id: PersonId,
+    position: Vec2,
+    body_color: Color,
+    seen: &mut HashSet<SceneObjectId>,
+) {
+    let shadow_id = SceneObjectId::PersonShadow(person_id);
+    sync_circle(
+        commands,
+        map,
+        road_assets,
+        mesh_objects,
+        shadow_id,
+        position + Vec2::new(0.0, -2.0),
+        PERSON_SHADOW_RADIUS,
+        4.7,
+        &road_assets.person_shadow,
+    );
+    seen.insert(shadow_id);
+
+    let body_id = SceneObjectId::PersonBody(person_id);
+    sync_sprite(
+        commands,
+        map,
+        objects,
+        body_id,
+        Transform::from_xyz(position.x, position.y - 2.5, 5.05).with_scale(Vec3::new(
+            PERSON_BODY_SIZE.x,
+            PERSON_BODY_SIZE.y,
+            1.0,
+        )),
+        body_color,
+    );
+    seen.insert(body_id);
+
+    let head_id = SceneObjectId::PersonHead(person_id);
+    sync_circle(
+        commands,
+        map,
+        road_assets,
+        mesh_objects,
+        head_id,
+        position + Vec2::new(0.0, 4.4),
+        PERSON_HEAD_RADIUS,
+        5.25,
+        &road_assets.person_head,
+    );
+    seen.insert(head_id);
+}
+
+fn sync_vehicle_marker(
+    commands: &mut Commands,
+    map: &mut PresentationEntities,
+    road_assets: &RoadRenderAssets,
+    objects: &mut Query<(&mut Transform, &mut Sprite), With<PresentationObject>>,
+    mesh_objects: &mut Query<&mut Transform, (With<PresentationObject>, Without<Sprite>)>,
+    person_id: PersonId,
+    sample: PathSample,
+    seen: &mut HashSet<SceneObjectId>,
+) {
+    let direction = sample.direction.normalize_or_zero();
+    let angle = direction.y.atan2(direction.x);
+
+    let shadow_id = SceneObjectId::VehicleShadow(person_id);
+    sync_sprite(
+        commands,
+        map,
+        objects,
+        shadow_id,
+        Transform::from_xyz(sample.position.x, sample.position.y - 1.2, 5.15)
+            .with_rotation(Quat::from_rotation_z(angle))
+            .with_scale(Vec3::new(VEHICLE_LENGTH + 3.5, VEHICLE_WIDTH + 2.5, 1.0)),
+        vehicle_shadow_color(),
+    );
+    seen.insert(shadow_id);
+
+    let body_id = SceneObjectId::VehicleBody(person_id);
+    sync_sprite(
+        commands,
+        map,
+        objects,
+        body_id,
+        Transform::from_xyz(sample.position.x, sample.position.y, 5.35)
+            .with_rotation(Quat::from_rotation_z(angle))
+            .with_scale(Vec3::new(VEHICLE_LENGTH, VEHICLE_WIDTH, 1.0)),
+        vehicle_body_color(person_id),
+    );
+    seen.insert(body_id);
+
+    let cabin_position = local_to_world(sample.position, direction, -1.5, 0.0);
+    let cabin_id = SceneObjectId::VehicleCabin(person_id);
+    sync_sprite(
+        commands,
+        map,
+        objects,
+        cabin_id,
+        Transform::from_xyz(cabin_position.x, cabin_position.y, 5.55)
+            .with_rotation(Quat::from_rotation_z(angle))
+            .with_scale(Vec3::new(VEHICLE_CABIN_LENGTH, VEHICLE_CABIN_WIDTH, 1.0)),
+        vehicle_cabin_color(),
+    );
+    seen.insert(cabin_id);
+
+    for (index, local_x, local_y) in [
+        (0, -6.8, -5.9),
+        (1, -6.8, 5.9),
+        (2, 6.8, -5.9),
+        (3, 6.8, 5.9),
+    ] {
+        let wheel_id = SceneObjectId::VehicleWheel(person_id, index);
+        let position = local_to_world(sample.position, direction, local_x, local_y);
+        sync_circle(
+            commands,
+            map,
+            road_assets,
+            mesh_objects,
+            wheel_id,
+            position,
+            VEHICLE_WHEEL_RADIUS,
+            5.65,
+            &road_assets.vehicle_wheel,
+        );
+        seen.insert(wheel_id);
+    }
+
+    for (index, local_y) in [(0, -3.4), (1, 3.4)] {
+        let headlight_id = SceneObjectId::VehicleHeadlight(person_id, index);
+        let position = local_to_world(sample.position, direction, 10.2, local_y);
+        sync_circle(
+            commands,
+            map,
+            road_assets,
+            mesh_objects,
+            headlight_id,
+            position,
+            VEHICLE_HEADLIGHT_RADIUS,
+            5.75,
+            &road_assets.vehicle_headlight,
+        );
+        seen.insert(headlight_id);
+    }
 }
 
 fn sync_road_segment(
@@ -685,33 +884,49 @@ fn inset_segment(from: Vec2, to: Vec2, inset: f32) -> Option<(Vec2, Vec2)> {
     Some((from + direction * inset, to - direction * inset))
 }
 
-fn person_position(snapshot: &RenderSnapshot, person_id: PersonId, accumulator: f32) -> Vec2 {
-    let Some(person) = snapshot
-        .persons
+fn person_stand_position(
+    snapshot: &RenderSnapshot,
+    place_id: city_sim_core::PlaceId,
+    person_id: PersonId,
+) -> Vec2 {
+    let base = snapshot
+        .places
         .iter()
-        .find(|person| person.person_id == person_id)
-    else {
-        return Vec2::ZERO;
-    };
-
-    match &person.location {
-        RenderLocation::AtPlace(place) => snapshot
-            .places
-            .iter()
-            .find(|candidate| candidate.place_id == *place)
-            .map(|place| map_point(place.position))
-            .unwrap_or(Vec2::ZERO),
-        RenderLocation::OnTrip { path, .. } => sample_path(path, accumulator),
-    }
+        .find(|place| place.place_id == place_id)
+        .map(|place| map_point(place.position))
+        .unwrap_or(Vec2::ZERO);
+    let index = person_id.0 as f32;
+    base + Vec2::new(
+        -22.0 + (index % 3.0) * 8.0,
+        -24.0 - (index / 3.0).floor() * 8.0,
+    )
 }
 
-fn sample_path(path: &[RenderPoint], accumulator: f32) -> Vec2 {
+#[derive(Debug, Copy, Clone)]
+struct PathSample {
+    position: Vec2,
+    direction: Vec2,
+}
+
+fn sample_path(
+    path: &[RenderPoint],
+    tick: u64,
+    accumulator: f32,
+    person_id: PersonId,
+) -> PathSample {
     if path.is_empty() {
-        return Vec2::ZERO;
+        return PathSample {
+            position: Vec2::ZERO,
+            direction: Vec2::X,
+        };
     }
     if path.len() == 1 {
-        return map_point(path[0]);
+        return PathSample {
+            position: map_point(path[0]),
+            direction: Vec2::X,
+        };
     }
+
     let points: Vec<Vec2> = path.iter().copied().map(map_point).collect();
     let segment_lengths: Vec<f32> = points
         .windows(2)
@@ -719,19 +934,35 @@ fn sample_path(path: &[RenderPoint], accumulator: f32) -> Vec2 {
         .collect();
     let total_length: f32 = segment_lengths.iter().sum();
     if total_length <= f32::EPSILON {
-        return points[0];
+        return PathSample {
+            position: points[0],
+            direction: Vec2::X,
+        };
     }
-    let progress = ((accumulator * 2.8).sin() + 1.0) * 0.5;
+    let progress = (tick as f32 * 0.035 + accumulator * 0.22 + person_id.0 as f32 * 0.173).fract();
     let target = total_length * progress;
     let mut traveled = 0.0;
     for (index, length) in segment_lengths.iter().copied().enumerate() {
         if traveled + length >= target {
             let t = ((target - traveled) / length).clamp(0.0, 1.0);
-            return points[index].lerp(points[index + 1], t);
+            return PathSample {
+                position: points[index].lerp(points[index + 1], t),
+                direction: points[index + 1] - points[index],
+            };
         }
         traveled += length;
     }
-    points[points.len() - 1]
+
+    PathSample {
+        position: points[points.len() - 1],
+        direction: points[points.len() - 1] - points[points.len() - 2],
+    }
+}
+
+fn local_to_world(origin: Vec2, direction: Vec2, local_x: f32, local_y: f32) -> Vec2 {
+    let forward = direction.normalize_or(Vec2::X);
+    let right = Vec2::new(-forward.y, forward.x);
+    origin + forward * local_x + right * local_y
 }
 
 fn map_point(point: RenderPoint) -> Vec2 {
@@ -748,6 +979,46 @@ fn carriageway_color() -> Color {
 
 fn signal_color() -> Color {
     Color::srgb(0.93, 0.27, 0.24)
+}
+
+fn actor_shadow_color() -> Color {
+    Color::srgba(0.02, 0.04, 0.05, 0.42)
+}
+
+fn person_head_color() -> Color {
+    Color::srgb(0.95, 0.78, 0.58)
+}
+
+fn person_body_color(intent: &RenderIntent) -> Color {
+    match intent {
+        RenderIntent::Idle => Color::srgb(0.28, 0.73, 0.66),
+        RenderIntent::WaitingForNavigation { .. } => Color::srgb(0.92, 0.68, 0.24),
+        RenderIntent::Commuting { .. } => Color::srgb(0.29, 0.56, 0.92),
+    }
+}
+
+fn vehicle_shadow_color() -> Color {
+    Color::srgba(0.02, 0.04, 0.05, 0.48)
+}
+
+fn vehicle_body_color(person_id: PersonId) -> Color {
+    match person_id.0 % 3 {
+        0 => Color::srgb(0.1, 0.58, 0.86),
+        1 => Color::srgb(0.89, 0.32, 0.26),
+        _ => Color::srgb(0.85, 0.68, 0.25),
+    }
+}
+
+fn vehicle_cabin_color() -> Color {
+    Color::srgba(0.72, 0.9, 0.98, 0.88)
+}
+
+fn vehicle_wheel_color() -> Color {
+    Color::srgb(0.04, 0.055, 0.07)
+}
+
+fn vehicle_headlight_color() -> Color {
+    Color::srgb(1.0, 0.92, 0.52)
 }
 
 fn terrain_base_color() -> Color {

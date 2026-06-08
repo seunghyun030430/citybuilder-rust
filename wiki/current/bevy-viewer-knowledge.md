@@ -38,7 +38,7 @@ Bevy system은 함수 인자로 필요한 ECS data를 선언한다. 예를 들�
 
 - `SimulationState`: viewer가 가진 `SimulationEngine`과 tick accumulator. 장기적으로도 source of truth는 core의 `World`다.
 - `PresentationEntities`: `SceneObjectId -> Entity` mapping. snapshot diff/sync에서 기존 entity를 재사용하기 위한 presentation cache다.
-- `RoadRenderAssets`: 반복 사용되는 road circle mesh와 material handle을 저장한다.
+- `RoadRenderAssets`: 반복 사용되는 circle mesh와 road/person/vehicle material handle을 저장한다.
 - `CameraControlState`: UI에 표시할 camera zoom percent 같은 presentation state를 저장한다.
 - `UiState`: 현재 screen, speed, active tool/panel 같은 UI state를 저장한다.
 - `PresentationObject`: Bevy entity가 어떤 scene object를 표현하는지 추적한다.
@@ -164,6 +164,32 @@ font_assets.add(font)
 - debug node/signal 표시와 production road art 분리
 - road chunk/visibility 관리
 
+## People and Vehicle Rendering
+
+현재 core에는 독립 `Vehicle` domain entity가 없다. 따라서 `bevy-city-viewer`는 `RenderPerson`의 위치 상태를 보고 사람/차량 presentation을 나눈다.
+
+- `RenderLocation::AtPlace`: 건물 옆 citizen marker로 렌더링한다.
+- `RenderLocation::OnTrip`: 도로 path 위 vehicle marker로 렌더링한다.
+- `RenderIntent`는 사람 marker의 body color에만 사용한다.
+- 실제 simulation source of truth는 여전히 `Person.location`과 `Person.intent`다.
+
+현재 사람 marker는 shadow circle, body sprite, head circle로 구성한다. 차량 marker는 shadow/body/cabin sprite와 wheel/headlight circle로 구성한다.
+
+차량 회전은 path sample의 segment direction에서 계산한다.
+
+```rust
+let angle = direction.y.atan2(direction.x);
+Transform::from_xyz(x, y, z).with_rotation(Quat::from_rotation_z(angle))
+```
+
+차량의 wheel/headlight 위치는 local vehicle coordinate를 world coordinate로 바꿔 배치한다. 이 패턴은 차선 마커, crosswalk, turn arrow에도 재사용할 수 있다.
+
+주의:
+
+- 현재 vehicle progress는 renderer-only loop animation이다. Core에는 아직 commute progress/arrival state가 없다.
+- 나중에 `Vehicle`, `Trip`, `RouteProgress`가 core에 생기면 viewer-only progress 계산은 제거한다.
+- 사람이 차를 타고 있을 때 별도 pedestrian entity는 그리지 않는다. 필요하면 passenger/selection overlay로 분리한다.
+
 ## 현재 약점과 다음 개선
 
 - `With<Camera2d>` query는 camera가 하나일 때만 안전하다. 다음에는 `MainMapCamera` marker component를 붙인다.
@@ -172,6 +198,7 @@ font_assets.add(font)
 - cursor-to-world 계산은 직접 계산이다. 다음에는 `Camera::viewport_to_world_2d`로 바꾼다.
 - UI rebuild는 단순하지만 tree 전체를 다시 만든다. UI가 커지면 stateful widget 단위 update로 나눈다.
 - snapshot sync는 전체 순회다. 도시가 커지면 chunk/diff/visibility 기준으로 줄인다.
+- 차량 animation은 viewer-only다. 실제 arrival/traffic simulation과 연결되지 않았다.
 
 ## 참고 링크
 
