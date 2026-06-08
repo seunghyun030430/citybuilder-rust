@@ -51,6 +51,7 @@ cargo run -p city-sim-core --example trace
 - World mutation goes through action/request validation and then command/system execution.
 - Trace is observational only and must not affect simulation results.
 - Prefer deterministic tick/barrier tests before adding behavior.
+- Do not add excessive defensive code; encode real invariants clearly and keep checks proportional to the risk.
 
 ## Relationship To The JS Project
 
