@@ -1,9 +1,12 @@
+mod ui;
+
 use bevy::prelude::*;
 use city_sim_core::{
-    PersonId, PlaceId, RenderId, RenderIntent, RenderLocation, RenderPlaceKind, RenderSnapshot,
-    SimulationEngine, World,
+    PersonId, PlaceId, RenderId, RenderLocation, RenderPlaceKind, RenderSnapshot, SimulationEngine,
+    World,
 };
 use std::collections::{HashMap, HashSet};
+use ui::{UiScreen, UiState};
 
 const SIM_STEP_SECONDS: f32 = 0.75;
 const PLACE_SPACING: f32 = 140.0;
@@ -18,17 +21,29 @@ fn main() {
             }),
             ..default()
         }))
+        .init_resource::<bevy::input_focus::InputFocus>()
+        .insert_resource(ClearColor(Color::srgb(0.05, 0.09, 0.12)))
         .insert_resource(SimulationState::new())
         .insert_resource(PresentationEntities::default())
+        .insert_resource(UiState::default())
         .add_systems(Startup, setup)
-        .add_systems(Update, (toggle_pause, advance_simulation, sync_snapshot))
+        .add_systems(
+            Update,
+            (
+                ui::keyboard_shortcuts,
+                ui::menu_button_interactions,
+                advance_simulation,
+                sync_snapshot,
+                ui::rebuild_ui,
+                ui::update_live_status_text,
+            ),
+        )
         .run();
 }
 
 #[derive(Resource)]
 struct SimulationState {
     engine: SimulationEngine,
-    paused: bool,
     accumulator: f32,
 }
 
@@ -36,9 +51,13 @@ impl SimulationState {
     fn new() -> Self {
         Self {
             engine: SimulationEngine::new(World::tiny_commute_city()),
-            paused: false,
             accumulator: 0.0,
         }
+    }
+
+    fn reset_city(&mut self) {
+        self.engine = SimulationEngine::new(World::tiny_commute_city());
+        self.accumulator = 0.0;
     }
 
     fn snapshot(&self) -> RenderSnapshot {
@@ -59,45 +78,23 @@ struct PresentationObject {
 #[derive(Component)]
 struct RoadLine;
 
-#[derive(Component)]
-struct StatusText;
-
-fn setup(mut commands: Commands) {
+fn setup(mut commands: Commands, mut font_assets: ResMut<Assets<Font>>) {
+    let ui_fonts = ui::load_ui_fonts(&mut font_assets);
     commands.spawn(Camera2d);
     commands.spawn((
         Sprite::from_color(Color::srgb(0.15, 0.17, 0.2), Vec2::ONE),
         Transform::from_xyz(0.0, 0.0, 0.0),
         RoadLine,
     ));
-    commands.spawn((
-        Text::new("CITY BUILDER BEVY 2D"),
-        TextFont {
-            font_size: 18.0,
-            ..default()
-        },
-        TextColor(Color::srgb(0.9, 0.94, 0.96)),
-        Node {
-            position_type: PositionType::Absolute,
-            left: Val::Px(16.0),
-            top: Val::Px(12.0),
-            ..default()
-        },
-        StatusText,
-    ));
+    commands.insert_resource(ui_fonts);
 }
 
-fn toggle_pause(keyboard: Res<ButtonInput<KeyCode>>, mut state: ResMut<SimulationState>) {
-    if keyboard.just_pressed(KeyCode::Space) {
-        state.paused = !state.paused;
-    }
-}
-
-fn advance_simulation(time: Res<Time>, mut state: ResMut<SimulationState>) {
-    if state.paused {
+fn advance_simulation(time: Res<Time>, ui: Res<UiState>, mut state: ResMut<SimulationState>) {
+    if !matches!(ui.screen, UiScreen::Playing) {
         return;
     }
 
-    state.accumulator += time.delta_secs();
+    state.accumulator += time.delta_secs() * f32::from(ui.speed_scale);
     while state.accumulator >= SIM_STEP_SECONDS {
         state.engine.tick();
         state.accumulator -= SIM_STEP_SECONDS;
@@ -111,7 +108,6 @@ fn sync_snapshot(
     mut objects: Query<(&mut Transform, &mut Sprite), With<PresentationObject>>,
     object_ids: Query<(Entity, &PresentationObject)>,
     mut roads: Query<(&mut Transform, &mut Sprite), (With<RoadLine>, Without<PresentationObject>)>,
-    mut status_text: Query<&mut Text, With<StatusText>>,
 ) {
     let snapshot = state.snapshot();
     let mut seen = HashSet::new();
@@ -159,23 +155,6 @@ fn sync_snapshot(
             commands.entity(entity).despawn();
             map.by_render_id.remove(&object.render_id);
         }
-    }
-
-    if let Ok(mut text) = status_text.single_mut() {
-        let run_state = if state.paused { "PAUSED" } else { "RUNNING" };
-        let intent = snapshot
-            .persons
-            .first()
-            .map(|person| intent_label(&person.intent))
-            .unwrap_or_else(|| "NO PERSON".to_owned());
-        text.0 = format!(
-            "CITY BUILDER BEVY 2D   TICK {}   {}   {}   Q:{} R:{}",
-            snapshot.tick,
-            run_state,
-            intent,
-            snapshot.queues.pending_queries,
-            snapshot.queues.pending_responses
-        );
     }
 }
 
@@ -258,18 +237,5 @@ fn person_position(snapshot: &RenderSnapshot, person_id: PersonId, accumulator: 
             let progress = ((accumulator * 2.8).sin() + 1.0) * 0.5;
             origin.lerp(destination, progress)
         }
-    }
-}
-
-fn intent_label(intent: &RenderIntent) -> String {
-    match intent {
-        RenderIntent::Idle => "IDLE".to_owned(),
-        RenderIntent::WaitingForNavigation { destination } => {
-            format!("WAITING NAV TO {}", destination.0)
-        }
-        RenderIntent::Commuting {
-            destination,
-            eta_seconds,
-        } => format!("COMMUTING TO {} ETA {}S", destination.0, eta_seconds),
     }
 }
