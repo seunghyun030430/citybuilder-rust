@@ -81,3 +81,5 @@ enum DeliveryContract {
 2. barrier가 requester id와 priority로 결정론적 판정을 한다.
 3. 승인된 요청만 `Command`로 바뀐다.
 4. trace가 요청 batch, 승인, 거절을 기록한다.
+
+이 실험의 심화 설계(연구 원천 + 결정론적 정렬 키 + tick 내 phase + 구현 순서 + 테스트)는 `wiki/drafts/deterministic-hard-barrier.md`에 있다.

@@ -11,6 +11,14 @@
 
 ## 다음 후보
 
+- 세금 없이도 동작하는 경제주체 기반을 `wiki/drafts/economic-entity-foundation.md` 순서대로 검증한다.
+- `city-sim-core`의 임시 study map은 4x4 grid road network다. `NavigationSystem`은 `World` helper를 직접 호출하지 않고 생성 시점의 `NavigationMap` snapshot으로 응답한다.
 - `TrafficReservation`으로 hard barrier message의 최소 테스트를 만든다.
 - `ApplicationSystem` 중심인 현재 `PacketRuntime`을 class inbox 목표 모델과 어떻게 이어갈지 분석한다.
 - `bevy-city-viewer`에 camera pan/zoom, selection overlay, snapshot diff 정책을 다듬는다.
+
+## 참고 자료
+
+- 외부 리서치는 `wiki/reference/`(진입점 [reference/index.md](reference/index.md))에 8개 클러스터로 정리됨.
+- 현재 다음 과제(hard/soft barrier 계약, `TrafficReservation`)는 리서치가 A·B·E·G로 수렴한 1순위 deep-dive 주제다. reference/index.md "수렴 1" 참고.
+- 그 심화 설계가 [drafts/deterministic-hard-barrier.md](drafts/deterministic-hard-barrier.md)에 정리됨 — 현재 코드 간극(process_due의 swap_remove·미사용 Priority), tick 내 barrier phase, 결정론적 정렬 키 A/B, 구현 순서, 테스트, decision 004 후보까지.
