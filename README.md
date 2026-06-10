@@ -10,7 +10,6 @@ This project was split from the browser TypeScript prototype in `../citybuilder`
 - `bevy-city-viewer`: Bevy 2D viewer/app fed by `RenderSnapshot`.
 - `packet`: packet/message runtime primitives.
 - `sim-trace-core`: domain-agnostic trace data model.
-- `native-city-viewer`: winit + softbuffer learning viewer.
 - `time`: tick/time primitives.
 
 ## Commands
@@ -19,7 +18,6 @@ This project was split from the browser TypeScript prototype in `../citybuilder`
 cargo test
 cargo run -p city-sim-core --example trace
 cargo run -p bevy-city-viewer
-cargo run -p native-city-viewer
 
 cargo install cargo-watch
 cargo watch -x "run -p bevy-city-viewer"

@@ -1,5 +1,5 @@
 use crate::packets::{AgentAction, NavigationQuery};
-use crate::world::{Location, Person, PersonIntent};
+use crate::world::{Location, Person, PersonId, PersonIntent};
 use time::Tick;
 
 #[derive(Debug, Copy, Clone)]
@@ -10,7 +10,7 @@ pub struct LocalPerception {
 #[derive(Debug, Clone)]
 pub struct PersonPerceptionFrame {
     pub tick: Tick,
-    pub self_id: crate::world::PersonId,
+    pub self_id: PersonId,
     pub local: LocalPerception,
     pub intent: PersonIntent,
     pub latest_navigation: Option<crate::packets::NavigationPacket>,

@@ -15,6 +15,20 @@ use menu::{
 };
 use style::{border_focus, button_background, button_border, hover_background};
 
+type MenuButtonInteractionQuery<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Interaction,
+        &'static MenuButton,
+        &'static mut BackgroundColor,
+        &'static mut BorderColor,
+        &'static mut Button,
+    ),
+    Changed<Interaction>,
+>;
+
 const SIM_STEP_SECONDS: f32 = 0.75;
 const SIM_MINUTES_PER_TICK: u64 = 1;
 const SIM_MINUTES_PER_DAY: u64 = 24 * 60;
@@ -262,17 +276,7 @@ pub(crate) fn menu_button_interactions(
     mut input_focus: ResMut<InputFocus>,
     mut ui: ResMut<UiState>,
     mut sim: ResMut<SimulationState>,
-    mut buttons: Query<
-        (
-            Entity,
-            &Interaction,
-            &MenuButton,
-            &mut BackgroundColor,
-            &mut BorderColor,
-            &mut Button,
-        ),
-        Changed<Interaction>,
-    >,
+    mut buttons: MenuButtonInteractionQuery,
 ) {
     for (entity, interaction, menu_button, mut background, mut border, mut button) in &mut buttons {
         match *interaction {

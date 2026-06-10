@@ -16,7 +16,7 @@ last_reviewed: 2026-06-09
 
 코드 사실(2026-06-09 기준):
 
-- `packet/src/lib.rs` `PacketHandlerRuntime::process_due`는 due 패킷을 `self.packets.swap_remove(index)`로 꺼내 처리한다. 즉 **처리 순서가 `Vec` 레이아웃에 의존**한다. 같은 입력 vec이면 재현되지만, 순서가 "삽입 순서도 우선순위 순서도 아닌" swap_remove 백필 순서라 의미가 없다. hard barrier에는 부적합.
+- `packet/src/lib.rs` `PacketRuntime::process_due`는 due 패킷을 삽입 순서대로 분리해 한 cycle 처리한다. soft message 디버깅에는 충분하지만, hard barrier에는 여전히 resource별 고정 batch와 deterministic sort key가 필요하다.
 - `Packet` 에 `priority: Priority{Background,Normal,Urgent}` 필드가 있으나 **정렬에 전혀 쓰이지 않는다**. 현재는 장식 필드.
 - 핸들러는 `for handler in &mut self.handlers`로 **등록 순서**로 시도되고, 첫 `Some` 반환이 이긴다. 자원 경합 중재 개념이 없다.
 - `city-sim-core/src/engine.rs` `tick_with_trace`의 순서는 `observe → process_due(soft) → decide(per person) → commit → advance_tick`이다. `commit`은 단일 decide 패스 결과를 곧장 `World`에 반영한다. **경합 자원을 한 batch로 모아 판정하는 단계가 없다.**

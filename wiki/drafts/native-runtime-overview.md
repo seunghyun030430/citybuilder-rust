@@ -9,9 +9,9 @@
 workspace 구성:
 
 - `city-sim-core`: 작은 도시 시뮬레이션 스파이크.
+- `bevy-city-viewer`: `RenderSnapshot`을 소비하는 Bevy viewer/app.
 - `packet`: 패킷 런타임 기초.
 - `sim-trace-core`: 도메인 비의존 trace 모델.
-- `native-city-viewer`: 네이티브 뷰어.
 - `time`: tick/time 기초 타입.
 
 ## 현재 구현

@@ -31,12 +31,12 @@
 
 `packet/src/lib.rs`의 현재 `PacketRuntime`은 다음 구조다.
 
-- query queue
-- response queue
-- due query 처리
-- delayed response drain
+- 단일 packet queue
+- `RoutedPacket::target_class()` 기반 actor class dispatch
+- due packet 1-cycle 처리
+- handler가 emit한 packet은 같은 cycle에 재진입하지 않고 다음 cycle queue에 남김
 
-이 구조는 앱 질의/응답에는 맞지만, hard barrier에는 아직 부족하다.
+이 구조는 soft actor/application message에는 맞지만, hard barrier에는 아직 부족하다.
 
 필요한 추가 개념:
 
@@ -51,7 +51,7 @@
 
 ```text
 PacketRuntime
-  soft queries/responses
+  soft routed packets
   hard inboxes/barrier batches
 ```
 

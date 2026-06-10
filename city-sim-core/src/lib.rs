@@ -1,9 +1,11 @@
 pub mod agent;
 pub mod applications;
+pub mod domain;
 pub mod engine;
 pub mod observer;
 pub mod packets;
 pub mod render_snapshot;
+pub mod systems;
 mod trace_adapter;
 pub mod world;
 
@@ -14,6 +16,8 @@ pub use render_snapshot::{
     RenderSnapshot,
 };
 pub use world::{
-    Location, MapPosition, Person, PersonId, PersonIntent, Place, PlaceId, PlaceKind, RoadEdge,
-    RoadEdgeId, RoadKind, RoadNode, RoadNodeId, World,
+    Account, AccountId, EconomicEntityId, Household, HouseholdId, HouseholdMember,
+    HouseholdMemberId, LedgerReason, LedgerTransaction, Location, MapPosition, Money, Person,
+    PersonId, PersonIntent, Place, PlaceId, PlaceKind, RoadEdge, RoadEdgeId, RoadKind, RoadNode,
+    RoadNodeId, TaxFilingUnit, TaxFilingUnitId, World,
 };

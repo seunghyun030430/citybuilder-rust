@@ -10,7 +10,6 @@
 - `bevy-city-viewer`: `RenderSnapshot`을 소비하는 Bevy 2D viewer/app.
 - `packet`: generic packet runtime 기초.
 - `sim-trace-core`: domain-agnostic trace event와 queue snapshot.
-- `native-city-viewer`: winit + softbuffer 기반 학습용 2D viewer.
 - 장기 renderer 방향: Bevy 2D viewer/app이 `city-sim-core`의 `RenderSnapshot`을 소비하고, 이후 같은 경계로 2.5D/3D 표현을 확장한다.
 - Bevy viewer 구현 지식은 [current/bevy-viewer-knowledge.md](current/bevy-viewer-knowledge.md)에 축적한다.
 - `time`: tick primitive.

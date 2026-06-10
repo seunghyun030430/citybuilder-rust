@@ -1,24 +1,34 @@
 use crate::agent::PersonBrain;
-use crate::applications::{ApplicationContext, ApplicationSystem};
+use crate::applications::{SimulationPacketContext, SimulationPacketHandler};
 use crate::observer::Observer;
-use crate::packets::{AgentAction, ApplicationQuery, ApplicationResponse};
+use crate::packets::{ActorClass, AgentAction, SimulationPacket};
 use crate::render_snapshot::RenderSnapshot;
-use crate::trace_adapter::{describe_action, describe_query, describe_response, queue_snapshot};
+use crate::systems::trips::{complete_due_trips, TripCompletion};
+use crate::trace_adapter::{
+    describe_action, describe_actor_class, describe_packet, queue_snapshot,
+};
 use crate::world::{Location, PersonIntent, World};
-use packet::{DeliveredPacket, Packet, PacketRuntime, Priority, ProcessedPacket};
+use packet::{HandledPacket, PacketRuntime};
 use sim_trace_core::{TickTrace, TraceEvent};
 use time::{Tick, Time};
 
 pub struct SimulationEngine {
     pub world: World,
     pub time: Time,
-    packets: PacketRuntime<ApplicationSystem, ApplicationQuery, ApplicationResponse>,
+    packets: PacketRuntime<ActorClass, SimulationPacketHandler, SimulationPacket>,
 }
 
 impl SimulationEngine {
     pub fn new(world: World) -> Self {
         let mut packets = PacketRuntime::new();
-        packets.register(ApplicationSystem::navigation());
+        packets.register(
+            ActorClass::NavigationApp,
+            SimulationPacketHandler::navigation(&world),
+        );
+        packets.register(
+            ActorClass::Person,
+            SimulationPacketHandler::application_mailbox(),
+        );
 
         Self {
             world,
@@ -34,6 +44,9 @@ impl SimulationEngine {
     pub fn tick_with_trace(&mut self) -> TickTrace {
         let mut events = Vec::new();
         let tick = self.time.current_tick();
+        let completed_trips = complete_due_trips(&mut self.world, tick);
+        self.record_completed_trips(tick, completed_trips, &mut events);
+
         let observation = Observer::observe(&self.world, tick);
         events.push(TraceEvent::new(
             tick,
@@ -48,17 +61,14 @@ impl SimulationEngine {
             self.queue_snapshot(),
         ));
 
-        let processed = {
-            let context = ApplicationContext {
-                world: &self.world,
+        let handled = {
+            let mut context = SimulationPacketContext {
+                world: &mut self.world,
                 observation: &observation,
             };
-            self.packets.process_due_queries(tick, &context)
+            self.packets.process_due(tick, &mut context)
         };
-        self.record_processed_packets(tick, processed, &mut events);
-
-        let delivered = self.deliver_due_responses();
-        self.record_delivered_packets(tick, delivered, &mut events);
+        self.record_handled_packets(tick, handled, &mut events);
 
         let mut actions = Vec::new();
         for person in &self.world.persons {
@@ -106,11 +116,19 @@ impl SimulationEngine {
     }
 
     pub fn pending_query_count(&self) -> usize {
-        self.packets.pending_query_count()
+        self.packets
+            .packets()
+            .iter()
+            .filter(|packet| matches!(packet.payload, SimulationPacket::NavigationQuery(_)))
+            .count()
     }
 
     pub fn pending_response_count(&self) -> usize {
-        self.packets.pending_response_count()
+        self.packets
+            .packets()
+            .iter()
+            .filter(|packet| matches!(packet.payload, SimulationPacket::NavigationPacket(_)))
+            .count()
     }
 
     pub fn render_snapshot(&self) -> RenderSnapshot {
@@ -122,62 +140,60 @@ impl SimulationEngine {
         )
     }
 
-    fn deliver_due_responses(&mut self) -> Vec<DeliveredPacket<ApplicationResponse>> {
-        let tick = self.time.current_tick();
-        let delivered = self.packets.drain_due_responses(tick);
-        for packet in &delivered {
-            match packet.response.payload {
-                ApplicationResponse::Navigation(nav) => {
-                    let person = self.world.person_mut(nav.requester);
-                    person.applications.navigation.push(nav);
-                }
+    fn record_handled_packets(
+        &self,
+        tick: Tick,
+        handled: Vec<HandledPacket<ActorClass, SimulationPacket>>,
+        events: &mut Vec<TraceEvent>,
+    ) {
+        for item in handled {
+            events.push(TraceEvent::new(
+                tick,
+                "packet-handle",
+                "PacketQueue",
+                describe_actor_class(item.target_class),
+                "handle packet",
+                describe_packet(&item.packet),
+                self.queue_snapshot(),
+            ));
+            for emitted in item.emitted {
+                events.push(TraceEvent::new(
+                    tick,
+                    "packet-emit",
+                    "Handler",
+                    "PacketQueue",
+                    "emit packet",
+                    describe_packet(&emitted),
+                    self.queue_snapshot(),
+                ));
             }
         }
-        delivered
     }
 
-    fn record_processed_packets(
-        &self,
+    fn record_completed_trips(
+        &mut self,
         tick: Tick,
-        processed: Vec<ProcessedPacket<ApplicationQuery, ApplicationResponse>>,
+        completed: Vec<TripCompletion>,
         events: &mut Vec<TraceEvent>,
     ) {
-        for item in processed {
+        for completion in completed {
+            self.world.log(
+                tick,
+                format!(
+                    "person {:?} arrived at place {:?}",
+                    completion.person, completion.destination
+                ),
+            );
             events.push(TraceEvent::new(
                 tick,
-                "application-process",
-                "QueryQueue",
-                "Applications",
-                "process query",
-                describe_query(&item.query),
-                self.queue_snapshot(),
-            ));
-            events.push(TraceEvent::new(
-                tick,
-                "application-response",
-                "Applications",
-                "ResponseQueue",
-                "schedule response",
-                describe_response(&item.response),
-                self.queue_snapshot(),
-            ));
-        }
-    }
-
-    fn record_delivered_packets(
-        &self,
-        tick: Tick,
-        delivered: Vec<DeliveredPacket<ApplicationResponse>>,
-        events: &mut Vec<TraceEvent>,
-    ) {
-        for packet in delivered {
-            events.push(TraceEvent::new(
-                tick,
-                "deliver",
-                "ResponseQueue",
-                "ApplicationMailbox",
-                "deliver application packet",
-                describe_response(&packet.response),
+                "system",
+                "TripSystem",
+                "World",
+                "complete trip",
+                format!(
+                    "person={} arrived destination={}",
+                    completion.person.0, completion.destination.0
+                ),
                 self.queue_snapshot(),
             ));
         }
@@ -187,17 +203,17 @@ impl SimulationEngine {
         for action in &actions {
             match action {
                 AgentAction::AskNavigation(query) => {
+                    let packet = self.world.persons[query.requester.0].ask_navigation(
+                        tick,
+                        query.origin,
+                        query.destination,
+                    );
                     let person = self.world.person_mut(query.requester);
                     person.intent = PersonIntent::WaitingForNavigation {
                         destination: query.destination,
                     };
 
-                    self.packets.send_query(Packet::new(
-                        tick,
-                        tick,
-                        Priority::Normal,
-                        ApplicationQuery::Navigation(*query),
-                    ));
+                    self.packets.send(packet);
                     self.world.log(
                         tick,
                         format!("person {:?} asked navigation app", query.requester),
@@ -216,6 +232,8 @@ impl SimulationEngine {
                     actor.location = Location::OnTrip {
                         from: origin,
                         to: *destination,
+                        started_at: tick,
+                        eta_seconds: *eta_seconds,
                     };
                     actor.intent = PersonIntent::Commuting {
                         destination: *destination,
@@ -235,18 +253,16 @@ impl SimulationEngine {
     }
 
     fn queue_snapshot(&self) -> sim_trace_core::QueueSnapshot {
-        queue_snapshot(
-            self.packets.query_packets(),
-            self.packets.response_packets(),
-        )
+        queue_snapshot(self.packets.packets())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::trace_adapter::{QUERY_QUEUE, RESPONSE_QUEUE};
+    use crate::trace_adapter::PACKET_QUEUE;
     use crate::world::PersonIntent;
+    use packet::{Packet, Priority};
 
     #[test]
     fn application_packet_arrives_before_the_next_decision_that_uses_it() {
@@ -287,11 +303,11 @@ mod tests {
         let home = engine.world.persons[0].home;
         let work = engine.world.persons[0].work;
         engine.world.persons[0].intent = PersonIntent::WaitingForNavigation { destination: work };
-        engine.packets.send_query(Packet::new(
+        engine.packets.send(Packet::new(
             9,
             10,
             Priority::Normal,
-            ApplicationQuery::Navigation(crate::packets::NavigationQuery {
+            SimulationPacket::NavigationQuery(crate::packets::NavigationQuery {
                 requester: person,
                 origin: home,
                 destination: work,
@@ -310,13 +326,10 @@ mod tests {
 
         let tick = engine.tick_with_trace();
 
-        assert!(tick.events.iter().all(|event| {
-            event.queues.iter().any(|queue| queue.name == QUERY_QUEUE)
-                && event
-                    .queues
-                    .iter()
-                    .any(|queue| queue.name == RESPONSE_QUEUE)
-        }));
+        assert!(tick
+            .events
+            .iter()
+            .all(|event| { event.queues.iter().any(|queue| queue.name == PACKET_QUEUE) }));
     }
 
     #[test]
@@ -348,5 +361,32 @@ mod tests {
                 .place_position(engine.world.places[0].id)
                 .into()
         );
+    }
+
+    #[test]
+    fn start_commute_action_records_trip_timing() {
+        let mut engine = SimulationEngine::new(World::tiny_commute_city());
+        engine.time.set_current_tick(20);
+
+        let person = engine.world.persons[0].id;
+        let work = engine.world.persons[0].work;
+        engine.commit(
+            20,
+            vec![AgentAction::StartCommute {
+                person,
+                destination: work,
+                eta_seconds: 3,
+            }],
+        );
+
+        assert!(matches!(
+            engine.world.persons[0].location,
+            Location::OnTrip {
+                to,
+                started_at: 20,
+                eta_seconds: 3,
+                ..
+            } if to == work
+        ));
     }
 }

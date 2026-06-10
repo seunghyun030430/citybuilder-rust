@@ -1,33 +1,23 @@
 use sim_trace_core::{PacketObject, PacketQueue, QueueSnapshot};
 
-use crate::packets::{AgentAction, ApplicationQuery, ApplicationResponse};
+use crate::packets::{ActorAddress, ActorClass, AgentAction, EconomyPacket, SimulationPacket};
 use crate::world::{PersonId, PlaceId};
 use packet::Packet;
 
-pub const QUERY_QUEUE: &str = "QueryQueue";
-pub const RESPONSE_QUEUE: &str = "ResponseQueue";
+pub const PACKET_QUEUE: &str = "PacketQueue";
 
-pub fn queue_snapshot(
-    query_packets: &[Packet<ApplicationQuery>],
-    response_packets: &[Packet<ApplicationResponse>],
-) -> QueueSnapshot {
+pub fn queue_snapshot(packets: &[Packet<SimulationPacket>]) -> QueueSnapshot {
     QueueSnapshot {
-        queues: vec![
-            PacketQueue::new(
-                QUERY_QUEUE,
-                query_packets.iter().map(query_object).collect(),
-            ),
-            PacketQueue::new(
-                RESPONSE_QUEUE,
-                response_packets.iter().map(response_object).collect(),
-            ),
-        ],
+        queues: vec![PacketQueue::new(
+            PACKET_QUEUE,
+            packets.iter().map(packet_object).collect(),
+        )],
     }
 }
 
-pub fn query_object(packet: &Packet<ApplicationQuery>) -> PacketObject {
+pub fn packet_object(packet: &Packet<SimulationPacket>) -> PacketObject {
     match packet.payload {
-        ApplicationQuery::Navigation(query) => PacketObject::new(
+        SimulationPacket::NavigationQuery(query) => PacketObject::new(
             format!(
                 "navigation-query:{}:{}:{}",
                 id(query.requester),
@@ -36,54 +26,67 @@ pub fn query_object(packet: &Packet<ApplicationQuery>) -> PacketObject {
             ),
             "navigation-query",
             "NavigationQuery",
-            describe_query(packet),
+            describe_packet(packet),
             packet.created_at,
             Some(packet.deliver_at),
         ),
-    }
-}
-
-pub fn response_object(packet: &Packet<ApplicationResponse>) -> PacketObject {
-    match packet.payload {
-        ApplicationResponse::Navigation(response) => PacketObject::new(
+        SimulationPacket::NavigationPacket(response) => PacketObject::new(
             format!(
-                "navigation-response:{}:{}:{}",
+                "navigation-packet:{}:{}:{}",
                 id(response.requester),
                 place(response.origin),
                 place(response.destination)
             ),
-            "navigation-response",
+            "navigation-packet",
             "NavigationPacket",
-            describe_response(packet),
+            describe_packet(packet),
+            packet.created_at,
+            Some(packet.deliver_at),
+        ),
+        SimulationPacket::Economy(economy) => PacketObject::new(
+            economy_packet_key(economy),
+            "economy-packet",
+            "EconomyPacket",
+            describe_packet(packet),
             packet.created_at,
             Some(packet.deliver_at),
         ),
     }
 }
 
-pub fn describe_query(packet: &Packet<ApplicationQuery>) -> String {
+pub fn describe_packet(packet: &Packet<SimulationPacket>) -> String {
+    let target = describe_actor_address(packet.payload.target());
     match packet.payload {
-        ApplicationQuery::Navigation(query) => format!(
-            "NavigationQuery person={} origin={} destination={} created={} deliver={}",
+        SimulationPacket::NavigationQuery(query) => format!(
+            "NavigationQuery target={} person={} origin={} destination={} created={} deliver={}",
+            target,
             id(query.requester),
             place(query.origin),
             place(query.destination),
             packet.created_at,
             packet.deliver_at
         ),
-    }
-}
-
-pub fn describe_response(packet: &Packet<ApplicationResponse>) -> String {
-    match packet.payload {
-        ApplicationResponse::Navigation(response) => format!(
-            "NavigationPacket person={} eta={}s confidence={} observed={} deliver={}",
+        SimulationPacket::NavigationPacket(response) => format!(
+            "NavigationPacket target={} person={} eta={}s confidence={} observed={} deliver={}",
+            target,
             id(response.requester),
             response.estimated_seconds,
             response.confidence_percent,
             response.source_observed_at,
             packet.deliver_at
         ),
+        SimulationPacket::Economy(EconomyPacket::PayRentDue { lease }) => {
+            format!(
+                "PayRentDue target={} lease={} deliver={}",
+                target, lease.0, packet.deliver_at
+            )
+        }
+        SimulationPacket::Economy(EconomyPacket::PayWageDue { employment }) => {
+            format!(
+                "PayWageDue target={} employment={} deliver={}",
+                target, employment.0, packet.deliver_at
+            )
+        }
     }
 }
 
@@ -106,6 +109,29 @@ pub fn describe_action(action: &AgentAction) -> String {
             eta_seconds
         ),
     }
+}
+
+fn economy_packet_key(packet: EconomyPacket) -> String {
+    match packet {
+        EconomyPacket::PayRentDue { lease } => format!("pay-rent-due:{}", lease.0),
+        EconomyPacket::PayWageDue { employment } => format!("pay-wage-due:{}", employment.0),
+    }
+}
+
+pub fn describe_actor_class(class: ActorClass) -> &'static str {
+    match class {
+        ActorClass::Person => "Person",
+        ActorClass::NavigationApp => "NavigationApp",
+        ActorClass::EconomySystem => "EconomySystem",
+    }
+}
+
+fn describe_actor_address(address: ActorAddress) -> String {
+    format!(
+        "{}#{}",
+        describe_actor_class(address.class),
+        address.instance
+    )
 }
 
 fn id(id: PersonId) -> usize {

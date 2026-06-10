@@ -30,127 +30,113 @@ impl<T> Packet<T> {
     }
 }
 
-pub trait PacketSystem<Context, Query, Response> {
-    fn process(
+pub trait PacketHandler<Context, Payload> {
+    fn handle(
         &mut self,
         tick: Tick,
-        context: &Context,
-        query: &Packet<Query>,
-    ) -> Option<Packet<Response>>;
+        context: &mut Context,
+        packet: &Packet<Payload>,
+    ) -> Option<Vec<Packet<Payload>>>;
+}
+
+pub trait RoutedPacket<Class> {
+    fn target_class(&self) -> Class;
 }
 
 #[derive(Debug, Clone)]
-pub struct ProcessedPacket<Query, Response> {
-    pub query: Packet<Query>,
-    pub response: Packet<Response>,
+pub struct HandledPacket<Class, Payload> {
+    pub target_class: Class,
+    pub packet: Packet<Payload>,
+    pub emitted: Vec<Packet<Payload>>,
 }
 
 #[derive(Debug, Clone)]
-pub struct DeliveredPacket<Response> {
-    pub response: Packet<Response>,
+pub struct PacketRuntime<Class, Handler, Payload> {
+    handlers: Vec<(Class, Handler)>,
+    packets: Vec<Packet<Payload>>,
 }
 
-#[derive(Debug, Clone)]
-pub struct PacketRuntime<System, Query, Response> {
-    systems: Vec<System>,
-    queries: Vec<Packet<Query>>,
-    responses: Vec<Packet<Response>>,
-}
-
-impl<System, Query, Response> PacketRuntime<System, Query, Response> {
+impl<Class, Handler, Payload> PacketRuntime<Class, Handler, Payload> {
     pub fn new() -> Self {
         Self {
-            systems: Vec::new(),
-            queries: Vec::new(),
-            responses: Vec::new(),
+            handlers: Vec::new(),
+            packets: Vec::new(),
         }
     }
 
-    pub fn register(&mut self, system: System) {
-        self.systems.push(system);
+    pub fn register(&mut self, target_class: Class, handler: Handler) {
+        self.handlers.push((target_class, handler));
     }
 
-    pub fn send_query(&mut self, packet: Packet<Query>) {
-        self.queries.push(packet);
+    pub fn send(&mut self, packet: Packet<Payload>) {
+        self.packets.push(packet);
     }
 
-    pub fn pending_query_count(&self) -> usize {
-        self.queries.len()
+    pub fn pending_count(&self) -> usize {
+        self.packets.len()
     }
 
-    pub fn pending_response_count(&self) -> usize {
-        self.responses.len()
+    pub fn packets(&self) -> &[Packet<Payload>] {
+        &self.packets
     }
 
-    pub fn query_packets(&self) -> &[Packet<Query>] {
-        &self.queries
-    }
-
-    pub fn response_packets(&self) -> &[Packet<Response>] {
-        &self.responses
-    }
-
-    pub fn process_due_queries<Context>(
+    pub fn process_due<Context>(
         &mut self,
         tick: Tick,
-        context: &Context,
-    ) -> Vec<ProcessedPacket<Query, Response>>
+        context: &mut Context,
+    ) -> Vec<HandledPacket<Class, Payload>>
     where
-        System: PacketSystem<Context, Query, Response>,
-        Query: Clone,
-        Response: Clone,
+        Class: Copy + Eq,
+        Handler: PacketHandler<Context, Payload>,
+        Payload: RoutedPacket<Class> + Clone,
     {
-        let mut processed = Vec::new();
+        let mut handled = Vec::new();
+        let mut due_packets = Vec::new();
         let mut unhandled = Vec::new();
-        let mut index = 0;
+        let mut emitted_after_cycle = Vec::new();
 
-        while index < self.queries.len() {
-            if !self.queries[index].is_due(tick) {
-                index += 1;
-                continue;
+        let pending = std::mem::take(&mut self.packets);
+        for packet in pending {
+            if packet.is_due(tick) {
+                due_packets.push(packet);
+            } else {
+                self.packets.push(packet);
             }
+        }
 
-            let query = self.queries.swap_remove(index);
-            let mut response = None;
-            for system in &mut self.systems {
-                if let Some(produced) = system.process(tick, context, &query) {
-                    response = Some(produced);
+        for packet in due_packets {
+            let target_class = packet.payload.target_class();
+            let mut emitted = None;
+            for (handler_class, handler) in &mut self.handlers {
+                if *handler_class != target_class {
+                    continue;
+                }
+
+                if let Some(produced) = handler.handle(tick, context, &packet) {
+                    emitted = Some(produced);
                     break;
                 }
             }
 
-            if let Some(response) = response {
-                self.responses.push(response.clone());
-                processed.push(ProcessedPacket { query, response });
+            if let Some(produced) = emitted {
+                emitted_after_cycle.extend(produced.iter().cloned());
+                handled.push(HandledPacket {
+                    target_class,
+                    packet,
+                    emitted: produced,
+                });
             } else {
-                unhandled.push(query);
+                unhandled.push(packet);
             }
         }
 
-        self.queries.extend(unhandled);
-        processed
-    }
-
-    pub fn drain_due_responses(&mut self, tick: Tick) -> Vec<DeliveredPacket<Response>> {
-        let mut delivered = Vec::new();
-        let mut index = 0;
-
-        while index < self.responses.len() {
-            if !self.responses[index].is_due(tick) {
-                index += 1;
-                continue;
-            }
-
-            delivered.push(DeliveredPacket {
-                response: self.responses.swap_remove(index),
-            });
-        }
-
-        delivered
+        self.packets.extend(unhandled);
+        self.packets.extend(emitted_after_cycle);
+        handled
     }
 }
 
-impl<System, Query, Response> Default for PacketRuntime<System, Query, Response> {
+impl<Class, Handler, Payload> Default for PacketRuntime<Class, Handler, Payload> {
     fn default() -> Self {
         Self::new()
     }
@@ -160,62 +146,153 @@ impl<System, Query, Response> Default for PacketRuntime<System, Query, Response>
 mod tests {
     use super::*;
 
-    #[derive(Debug, Clone, PartialEq, Eq)]
-    enum TestQuery {
-        Known(u8),
-        Unknown,
+    #[derive(Debug, Copy, Clone, PartialEq, Eq)]
+    enum TestClass {
+        Alpha,
+        Beta,
     }
 
     #[derive(Debug, Clone, PartialEq, Eq)]
-    struct TestResponse(u8);
+    enum RoutedTestPayload {
+        AlphaPing,
+        AlphaPong,
+        BetaPing,
+        BetaPong,
+        UnknownAlpha,
+    }
 
-    struct KnownSystem;
+    impl RoutedPacket<TestClass> for RoutedTestPayload {
+        fn target_class(&self) -> TestClass {
+            match self {
+                RoutedTestPayload::AlphaPing
+                | RoutedTestPayload::AlphaPong
+                | RoutedTestPayload::UnknownAlpha => TestClass::Alpha,
+                RoutedTestPayload::BetaPing | RoutedTestPayload::BetaPong => TestClass::Beta,
+            }
+        }
+    }
 
-    impl PacketSystem<(), TestQuery, TestResponse> for KnownSystem {
-        fn process(
+    struct AlphaOnlyHandler;
+
+    impl PacketHandler<Vec<&'static str>, RoutedTestPayload> for AlphaOnlyHandler {
+        fn handle(
             &mut self,
             tick: Tick,
-            _context: &(),
-            query: &Packet<TestQuery>,
-        ) -> Option<Packet<TestResponse>> {
-            match query.payload {
-                TestQuery::Known(value) => Some(Packet::new(
-                    tick,
-                    tick + 1,
-                    Priority::Normal,
-                    TestResponse(value),
-                )),
-                TestQuery::Unknown => None,
+            context: &mut Vec<&'static str>,
+            packet: &Packet<RoutedTestPayload>,
+        ) -> Option<Vec<Packet<RoutedTestPayload>>> {
+            match packet.payload {
+                RoutedTestPayload::AlphaPing => {
+                    context.push("alpha");
+                    Some(vec![Packet::new(
+                        tick,
+                        tick + 1,
+                        Priority::Normal,
+                        RoutedTestPayload::AlphaPong,
+                    )])
+                }
+                RoutedTestPayload::AlphaPong => Some(Vec::new()),
+                RoutedTestPayload::UnknownAlpha => None,
+                _ => panic!("handler received the wrong class"),
+            }
+        }
+    }
+
+    struct BetaOnlyHandler;
+
+    impl PacketHandler<Vec<&'static str>, RoutedTestPayload> for BetaOnlyHandler {
+        fn handle(
+            &mut self,
+            tick: Tick,
+            context: &mut Vec<&'static str>,
+            packet: &Packet<RoutedTestPayload>,
+        ) -> Option<Vec<Packet<RoutedTestPayload>>> {
+            match packet.payload {
+                RoutedTestPayload::BetaPing => {
+                    context.push("beta");
+                    Some(vec![Packet::new(
+                        tick,
+                        tick + 1,
+                        Priority::Normal,
+                        RoutedTestPayload::BetaPong,
+                    )])
+                }
+                RoutedTestPayload::BetaPong => Some(Vec::new()),
+                _ => panic!("handler received the wrong class"),
+            }
+        }
+    }
+
+    enum RoutedTestHandler {
+        Alpha(AlphaOnlyHandler),
+        Beta(BetaOnlyHandler),
+    }
+
+    impl PacketHandler<Vec<&'static str>, RoutedTestPayload> for RoutedTestHandler {
+        fn handle(
+            &mut self,
+            tick: Tick,
+            context: &mut Vec<&'static str>,
+            packet: &Packet<RoutedTestPayload>,
+        ) -> Option<Vec<Packet<RoutedTestPayload>>> {
+            match self {
+                RoutedTestHandler::Alpha(handler) => handler.handle(tick, context, packet),
+                RoutedTestHandler::Beta(handler) => handler.handle(tick, context, packet),
             }
         }
     }
 
     #[test]
-    fn processes_due_queries_into_delayed_responses() {
-        let mut runtime = PacketRuntime::<KnownSystem, TestQuery, TestResponse>::new();
-        runtime.register(KnownSystem);
-        runtime.send_query(Packet::new(0, 2, Priority::Normal, TestQuery::Known(7)));
+    fn dispatches_only_to_the_target_actor_class() {
+        let mut runtime = PacketRuntime::<TestClass, RoutedTestHandler, RoutedTestPayload>::new();
+        runtime.register(TestClass::Alpha, RoutedTestHandler::Alpha(AlphaOnlyHandler));
+        runtime.register(TestClass::Beta, RoutedTestHandler::Beta(BetaOnlyHandler));
+        runtime.send(Packet::new(
+            0,
+            0,
+            Priority::Normal,
+            RoutedTestPayload::BetaPing,
+        ));
+        runtime.send(Packet::new(
+            0,
+            0,
+            Priority::Normal,
+            RoutedTestPayload::AlphaPing,
+        ));
 
-        assert!(runtime.process_due_queries(1, &()).is_empty());
-        assert_eq!(runtime.pending_query_count(), 1);
+        let mut context = Vec::new();
+        let handled = runtime.process_due(0, &mut context);
 
-        let processed = runtime.process_due_queries(2, &());
-        assert_eq!(processed.len(), 1);
-        assert_eq!(runtime.pending_query_count(), 0);
-        assert_eq!(runtime.pending_response_count(), 1);
-
-        assert!(runtime.drain_due_responses(2).is_empty());
-        let delivered = runtime.drain_due_responses(3);
-        assert_eq!(delivered[0].response.payload, TestResponse(7));
+        assert_eq!(handled.len(), 2);
+        assert_eq!(context, vec!["beta", "alpha"]);
+        assert_eq!(runtime.pending_count(), 2);
+        assert!(runtime
+            .packets()
+            .iter()
+            .any(|packet| packet.payload == RoutedTestPayload::AlphaPong));
+        assert!(runtime
+            .packets()
+            .iter()
+            .any(|packet| packet.payload == RoutedTestPayload::BetaPong));
     }
 
     #[test]
-    fn keeps_due_queries_when_no_system_handles_them() {
-        let mut runtime = PacketRuntime::<KnownSystem, TestQuery, TestResponse>::new();
-        runtime.register(KnownSystem);
-        runtime.send_query(Packet::new(0, 0, Priority::Normal, TestQuery::Unknown));
+    fn keeps_unhandled_packets_in_the_queue() {
+        let mut runtime = PacketRuntime::<TestClass, RoutedTestHandler, RoutedTestPayload>::new();
+        runtime.register(TestClass::Alpha, RoutedTestHandler::Alpha(AlphaOnlyHandler));
+        runtime.send(Packet::new(
+            0,
+            0,
+            Priority::Normal,
+            RoutedTestPayload::UnknownAlpha,
+        ));
 
-        assert!(runtime.process_due_queries(0, &()).is_empty());
-        assert_eq!(runtime.pending_query_count(), 1);
+        let mut context = Vec::new();
+        assert!(runtime.process_due(0, &mut context).is_empty());
+        assert_eq!(runtime.pending_count(), 1);
+        assert_eq!(
+            runtime.packets()[0].payload,
+            RoutedTestPayload::UnknownAlpha
+        );
     }
 }

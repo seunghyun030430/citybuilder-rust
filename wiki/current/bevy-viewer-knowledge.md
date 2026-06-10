@@ -12,7 +12,7 @@ last_reviewed: 2026-06-08
 - `city-sim-core`는 Bevy 타입에 의존하지 않는다.
 - `RenderSnapshot`은 plain Rust data boundary다.
 - Bevy 쪽 코드는 snapshot을 `Entity`, `Transform`, `Sprite`, `Mesh2d`, `ColorMaterial`, UI node, camera state로 변환한다.
-- `native-city-viewer`는 학습용/디버그용 viewer로 유지한다.
+- 학습용 `native-city-viewer`는 제거했다. viewer 실험은 `bevy-city-viewer`에 집중한다.
 
 ## App/System 구조
 

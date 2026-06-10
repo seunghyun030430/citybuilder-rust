@@ -392,35 +392,17 @@ fn sync_snapshot(
         &snapshot,
         &mut seen,
     );
-
-    for place in &snapshot.places {
-        let scene_id = SceneObjectId::Render(place.id);
-        let position = map_point(place.position);
-        let color = match place.kind {
-            RenderPlaceKind::Home => Color::srgb(0.24, 0.46, 0.8),
-            RenderPlaceKind::Work => Color::srgb(0.79, 0.61, 0.27),
-        };
-        let transform =
-            Transform::from_xyz(position.x, position.y, 2.0).with_scale(Vec3::new(34.0, 34.0, 1.0));
-        sync_sprite(
-            &mut commands,
-            &mut map,
-            &mut objects,
-            scene_id,
-            transform,
-            color,
-        );
-        seen.insert(scene_id);
-    }
-
+    sync_places(&mut commands, &mut map, &mut objects, &snapshot, &mut seen);
     sync_people_and_vehicles(
         &mut commands,
         &mut map,
         &road_assets,
         &mut objects,
         &mut mesh_objects,
-        &snapshot,
-        state.accumulator,
+        PersonSyncFrame {
+            snapshot: &snapshot,
+            accumulator: state.accumulator,
+        },
         &mut seen,
     );
 
@@ -471,6 +453,60 @@ fn sync_sprite(
     map.by_scene_id.insert(scene_id, entity);
 }
 
+struct PersonSyncFrame<'a> {
+    snapshot: &'a RenderSnapshot,
+    accumulator: f32,
+}
+
+struct CircleMarker<'a> {
+    scene_id: SceneObjectId,
+    position: Vec2,
+    radius: f32,
+    z: f32,
+    material: &'a Handle<ColorMaterial>,
+}
+
+struct RoadSegmentMarker {
+    scene_id: SceneObjectId,
+    from: Vec2,
+    to: Vec2,
+    width: f32,
+    z: f32,
+    color: Color,
+}
+
+struct PersonMarker {
+    person_id: PersonId,
+    position: Vec2,
+    body_color: Color,
+}
+
+struct VehicleMarker {
+    person_id: PersonId,
+    sample: PathSample,
+}
+
+fn sync_places(
+    commands: &mut Commands,
+    map: &mut PresentationEntities,
+    objects: &mut Query<(&mut Transform, &mut Sprite), With<PresentationObject>>,
+    snapshot: &RenderSnapshot,
+    seen: &mut HashSet<SceneObjectId>,
+) {
+    for place in &snapshot.places {
+        let scene_id = SceneObjectId::Render(place.id);
+        let position = map_point(place.position);
+        let color = match place.kind {
+            RenderPlaceKind::Home => Color::srgb(0.24, 0.46, 0.8),
+            RenderPlaceKind::Work => Color::srgb(0.79, 0.61, 0.27),
+        };
+        let transform =
+            Transform::from_xyz(position.x, position.y, 2.0).with_scale(Vec3::new(34.0, 34.0, 1.0));
+        sync_sprite(commands, map, objects, scene_id, transform, color);
+        seen.insert(scene_id);
+    }
+}
+
 fn sync_roads(
     commands: &mut Commands,
     map: &mut PresentationEntities,
@@ -500,12 +536,14 @@ fn sync_roads(
                 commands,
                 map,
                 objects,
-                body_id,
-                from,
-                to,
-                edge.road_width_m * ROAD_WIDTH_SCALE,
-                0.5,
-                road_body_color(),
+                RoadSegmentMarker {
+                    scene_id: body_id,
+                    from,
+                    to,
+                    width: edge.road_width_m * ROAD_WIDTH_SCALE,
+                    z: 0.5,
+                    color: road_body_color(),
+                },
             );
             seen.insert(body_id);
 
@@ -514,12 +552,14 @@ fn sync_roads(
                 commands,
                 map,
                 objects,
-                carriageway_id,
-                from,
-                to,
-                edge.carriageway_width_m * ROAD_WIDTH_SCALE,
-                0.7,
-                carriageway_color(),
+                RoadSegmentMarker {
+                    scene_id: carriageway_id,
+                    from,
+                    to,
+                    width: edge.carriageway_width_m * ROAD_WIDTH_SCALE,
+                    z: 0.7,
+                    color: carriageway_color(),
+                },
             );
             seen.insert(carriageway_id);
 
@@ -529,12 +569,14 @@ fn sync_roads(
                     commands,
                     map,
                     objects,
-                    marking_id,
-                    mark_from,
-                    mark_to,
-                    ROAD_MARKING_WIDTH,
-                    0.9,
-                    Color::srgba(0.98, 0.8, 0.16, 0.58),
+                    RoadSegmentMarker {
+                        scene_id: marking_id,
+                        from: mark_from,
+                        to: mark_to,
+                        width: ROAD_MARKING_WIDTH,
+                        z: 0.9,
+                        color: Color::srgba(0.98, 0.8, 0.16, 0.58),
+                    },
                 );
                 seen.insert(marking_id);
             }
@@ -548,11 +590,13 @@ fn sync_roads(
                 map,
                 road_assets,
                 mesh_objects,
-                body_id,
-                position,
-                edge.road_width_m * ROAD_WIDTH_SCALE * 0.5,
-                0.6,
-                &road_assets.body,
+                CircleMarker {
+                    scene_id: body_id,
+                    position,
+                    radius: edge.road_width_m * ROAD_WIDTH_SCALE * 0.5,
+                    z: 0.6,
+                    material: &road_assets.body,
+                },
             );
             seen.insert(body_id);
 
@@ -562,11 +606,13 @@ fn sync_roads(
                 map,
                 road_assets,
                 mesh_objects,
-                carriageway_id,
-                position,
-                edge.carriageway_width_m * ROAD_WIDTH_SCALE * 0.5,
-                0.8,
-                &road_assets.carriageway,
+                CircleMarker {
+                    scene_id: carriageway_id,
+                    position,
+                    radius: edge.carriageway_width_m * ROAD_WIDTH_SCALE * 0.5,
+                    z: 0.8,
+                    material: &road_assets.carriageway,
+                },
             );
             seen.insert(carriageway_id);
         }
@@ -585,11 +631,13 @@ fn sync_roads(
             map,
             road_assets,
             mesh_objects,
-            body_id,
-            position,
-            road_width * 0.58,
-            0.65,
-            &road_assets.body,
+            CircleMarker {
+                scene_id: body_id,
+                position,
+                radius: road_width * 0.58,
+                z: 0.65,
+                material: &road_assets.body,
+            },
         );
         seen.insert(body_id);
 
@@ -599,11 +647,13 @@ fn sync_roads(
             map,
             road_assets,
             mesh_objects,
-            carriageway_id,
-            position,
-            carriageway_width * 0.6,
-            0.85,
-            &road_assets.carriageway,
+            CircleMarker {
+                scene_id: carriageway_id,
+                position,
+                radius: carriageway_width * 0.6,
+                z: 0.85,
+                material: &road_assets.carriageway,
+            },
         );
         seen.insert(carriageway_id);
 
@@ -614,11 +664,13 @@ fn sync_roads(
                 map,
                 road_assets,
                 mesh_objects,
-                signal_id,
-                position + Vec2::new(road_width * 0.26, -road_width * 0.26),
-                2.5,
-                1.35,
-                &road_assets.signal,
+                CircleMarker {
+                    scene_id: signal_id,
+                    position: position + Vec2::new(road_width * 0.26, -road_width * 0.26),
+                    radius: 2.5,
+                    z: 1.35,
+                    material: &road_assets.signal,
+                },
             );
             seen.insert(signal_id);
         }
@@ -630,15 +682,11 @@ fn sync_circle(
     map: &mut PresentationEntities,
     road_assets: &RoadRenderAssets,
     mesh_objects: &mut Query<&mut Transform, (With<PresentationObject>, Without<Sprite>)>,
-    scene_id: SceneObjectId,
-    position: Vec2,
-    radius: f32,
-    z: f32,
-    material: &Handle<ColorMaterial>,
+    marker: CircleMarker<'_>,
 ) {
-    let transform =
-        Transform::from_xyz(position.x, position.y, z).with_scale(Vec3::splat(radius.max(0.5)));
-    if let Some(entity) = map.by_scene_id.get(&scene_id).copied() {
+    let transform = Transform::from_xyz(marker.position.x, marker.position.y, marker.z)
+        .with_scale(Vec3::splat(marker.radius.max(0.5)));
+    if let Some(entity) = map.by_scene_id.get(&marker.scene_id).copied() {
         if let Ok(mut current_transform) = mesh_objects.get_mut(entity) {
             *current_transform = transform;
             return;
@@ -648,12 +696,14 @@ fn sync_circle(
     let entity = commands
         .spawn((
             Mesh2d(road_assets.circle.clone()),
-            MeshMaterial2d(material.clone()),
+            MeshMaterial2d(marker.material.clone()),
             transform,
-            PresentationObject { scene_id },
+            PresentationObject {
+                scene_id: marker.scene_id,
+            },
         ))
         .id();
-    map.by_scene_id.insert(scene_id, entity);
+    map.by_scene_id.insert(marker.scene_id, entity);
 }
 
 fn sync_people_and_vehicles(
@@ -662,10 +712,10 @@ fn sync_people_and_vehicles(
     road_assets: &RoadRenderAssets,
     objects: &mut Query<(&mut Transform, &mut Sprite), With<PresentationObject>>,
     mesh_objects: &mut Query<&mut Transform, (With<PresentationObject>, Without<Sprite>)>,
-    snapshot: &RenderSnapshot,
-    accumulator: f32,
+    frame: PersonSyncFrame<'_>,
     seen: &mut HashSet<SceneObjectId>,
 ) {
+    let snapshot = frame.snapshot;
     for person in &snapshot.persons {
         match &person.location {
             RenderLocation::AtPlace(place) => {
@@ -676,22 +726,37 @@ fn sync_people_and_vehicles(
                     road_assets,
                     objects,
                     mesh_objects,
-                    person.person_id,
-                    position,
-                    person_body_color(&person.intent),
+                    PersonMarker {
+                        person_id: person.person_id,
+                        position,
+                        body_color: person_body_color(&person.intent),
+                    },
                     seen,
                 );
             }
-            RenderLocation::OnTrip { path, .. } => {
-                let sample = sample_path(path, snapshot.tick, accumulator, person.person_id);
+            RenderLocation::OnTrip {
+                path,
+                started_at,
+                eta_seconds,
+                ..
+            } => {
+                let sample = sample_path(
+                    path,
+                    snapshot.tick,
+                    *started_at,
+                    *eta_seconds,
+                    frame.accumulator,
+                );
                 sync_vehicle_marker(
                     commands,
                     map,
                     road_assets,
                     objects,
                     mesh_objects,
-                    person.person_id,
-                    sample,
+                    VehicleMarker {
+                        person_id: person.person_id,
+                        sample,
+                    },
                     seen,
                 );
             }
@@ -705,22 +770,24 @@ fn sync_person_marker(
     road_assets: &RoadRenderAssets,
     objects: &mut Query<(&mut Transform, &mut Sprite), With<PresentationObject>>,
     mesh_objects: &mut Query<&mut Transform, (With<PresentationObject>, Without<Sprite>)>,
-    person_id: PersonId,
-    position: Vec2,
-    body_color: Color,
+    marker: PersonMarker,
     seen: &mut HashSet<SceneObjectId>,
 ) {
+    let person_id = marker.person_id;
+    let position = marker.position;
     let shadow_id = SceneObjectId::PersonShadow(person_id);
     sync_circle(
         commands,
         map,
         road_assets,
         mesh_objects,
-        shadow_id,
-        position + Vec2::new(0.0, -2.0),
-        PERSON_SHADOW_RADIUS,
-        4.7,
-        &road_assets.person_shadow,
+        CircleMarker {
+            scene_id: shadow_id,
+            position: position + Vec2::new(0.0, -2.0),
+            radius: PERSON_SHADOW_RADIUS,
+            z: 4.7,
+            material: &road_assets.person_shadow,
+        },
     );
     seen.insert(shadow_id);
 
@@ -735,7 +802,7 @@ fn sync_person_marker(
             PERSON_BODY_SIZE.y,
             1.0,
         )),
-        body_color,
+        marker.body_color,
     );
     seen.insert(body_id);
 
@@ -745,11 +812,13 @@ fn sync_person_marker(
         map,
         road_assets,
         mesh_objects,
-        head_id,
-        position + Vec2::new(0.0, 4.4),
-        PERSON_HEAD_RADIUS,
-        5.25,
-        &road_assets.person_head,
+        CircleMarker {
+            scene_id: head_id,
+            position: position + Vec2::new(0.0, 4.4),
+            radius: PERSON_HEAD_RADIUS,
+            z: 5.25,
+            material: &road_assets.person_head,
+        },
     );
     seen.insert(head_id);
 }
@@ -760,10 +829,11 @@ fn sync_vehicle_marker(
     road_assets: &RoadRenderAssets,
     objects: &mut Query<(&mut Transform, &mut Sprite), With<PresentationObject>>,
     mesh_objects: &mut Query<&mut Transform, (With<PresentationObject>, Without<Sprite>)>,
-    person_id: PersonId,
-    sample: PathSample,
+    marker: VehicleMarker,
     seen: &mut HashSet<SceneObjectId>,
 ) {
+    let person_id = marker.person_id;
+    let sample = marker.sample;
     let direction = sample.direction.normalize_or_zero();
     let angle = direction.y.atan2(direction.x);
 
@@ -820,11 +890,13 @@ fn sync_vehicle_marker(
             map,
             road_assets,
             mesh_objects,
-            wheel_id,
-            position,
-            VEHICLE_WHEEL_RADIUS,
-            5.65,
-            &road_assets.vehicle_wheel,
+            CircleMarker {
+                scene_id: wheel_id,
+                position,
+                radius: VEHICLE_WHEEL_RADIUS,
+                z: 5.65,
+                material: &road_assets.vehicle_wheel,
+            },
         );
         seen.insert(wheel_id);
     }
@@ -837,11 +909,13 @@ fn sync_vehicle_marker(
             map,
             road_assets,
             mesh_objects,
-            headlight_id,
-            position,
-            VEHICLE_HEADLIGHT_RADIUS,
-            5.75,
-            &road_assets.vehicle_headlight,
+            CircleMarker {
+                scene_id: headlight_id,
+                position,
+                radius: VEHICLE_HEADLIGHT_RADIUS,
+                z: 5.75,
+                material: &road_assets.vehicle_headlight,
+            },
         );
         seen.insert(headlight_id);
     }
@@ -851,26 +925,21 @@ fn sync_road_segment(
     commands: &mut Commands,
     map: &mut PresentationEntities,
     objects: &mut Query<(&mut Transform, &mut Sprite), With<PresentationObject>>,
-    scene_id: SceneObjectId,
-    from: Vec2,
-    to: Vec2,
-    width: f32,
-    z: f32,
-    color: Color,
+    marker: RoadSegmentMarker,
 ) {
-    let delta = to - from;
-    let midpoint = from + delta * 0.5;
+    let delta = marker.to - marker.from;
+    let midpoint = marker.from + delta * 0.5;
     let length = delta.length().max(1.0);
     let angle = delta.y.atan2(delta.x);
     sync_sprite(
         commands,
         map,
         objects,
-        scene_id,
-        Transform::from_xyz(midpoint.x, midpoint.y, z)
+        marker.scene_id,
+        Transform::from_xyz(midpoint.x, midpoint.y, marker.z)
             .with_rotation(Quat::from_rotation_z(angle))
-            .with_scale(Vec3::new(length, width.max(1.0), 1.0)),
-        color,
+            .with_scale(Vec3::new(length, marker.width.max(1.0), 1.0)),
+        marker.color,
     );
 }
 
@@ -911,8 +980,9 @@ struct PathSample {
 fn sample_path(
     path: &[RenderPoint],
     tick: u64,
+    started_at: u64,
+    eta_seconds: u32,
     accumulator: f32,
-    person_id: PersonId,
 ) -> PathSample {
     if path.is_empty() {
         return PathSample {
@@ -939,7 +1009,9 @@ fn sample_path(
             direction: Vec2::X,
         };
     }
-    let progress = (tick as f32 * 0.035 + accumulator * 0.22 + person_id.0 as f32 * 0.173).fract();
+    let partial_tick = accumulator / SIM_STEP_SECONDS;
+    let elapsed_ticks = tick.saturating_sub(started_at) as f32 + partial_tick;
+    let progress = (elapsed_ticks / eta_seconds.max(1) as f32).clamp(0.0, 1.0);
     let target = total_length * progress;
     let mut traveled = 0.0;
     for (index, length) in segment_lengths.iter().copied().enumerate() {

@@ -1,6 +1,6 @@
 use crate::world::{
-    Location, MapPosition, PersonId, PersonIntent, PlaceId, PlaceKind, RoadEdge, RoadEdgeId,
-    RoadKind, RoadNode, RoadNodeId, World,
+    Location, MapPosition, Person, PersonId, PersonIntent, PlaceId, PlaceKind, RoadEdge,
+    RoadEdgeId, RoadKind, RoadNode, RoadNodeId, World,
 };
 use time::Tick;
 
@@ -200,7 +200,7 @@ pub struct RenderPerson {
 }
 
 impl RenderPerson {
-    fn from_world(world: &World, person: &crate::world::Person) -> Self {
+    fn from_world(world: &World, person: &Person) -> Self {
         Self {
             id: RenderId::Person(person.id),
             person_id: person.id,
@@ -219,6 +219,8 @@ pub enum RenderLocation {
     OnTrip {
         from: PlaceId,
         to: PlaceId,
+        started_at: Tick,
+        eta_seconds: u32,
         path: Vec<RenderPoint>,
     },
 }
@@ -227,9 +229,16 @@ impl RenderLocation {
     fn from_world(world: &World, location: Location) -> Self {
         match location {
             Location::AtPlace(place) => Self::AtPlace(place),
-            Location::OnTrip { from, to } => Self::OnTrip {
+            Location::OnTrip {
                 from,
                 to,
+                started_at,
+                eta_seconds,
+            } => Self::OnTrip {
+                from,
+                to,
+                started_at,
+                eta_seconds,
                 path: world
                     .road_path_between_places(from, to)
                     .into_iter()

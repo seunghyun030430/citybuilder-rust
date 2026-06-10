@@ -11,12 +11,9 @@ const nodes = new Map(
 const timeline = trace.ticks.flatMap((tick) => tick.events);
 const tickLabel = document.querySelector("#tickLabel");
 const phaseLabel = document.querySelector("#phaseLabel");
-const queryCount = document.querySelector("#queryCount");
-const responseCount = document.querySelector("#responseCount");
-const queryBubble = document.querySelector("#queryBubble");
-const responseBubble = document.querySelector("#responseBubble");
-const queryItems = document.querySelector("#queryItems");
-const responseItems = document.querySelector("#responseItems");
+const packetCount = document.querySelector("#packetCount");
+const packetBubble = document.querySelector("#packetBubble");
+const packetItems = document.querySelector("#packetItems");
 const packetLabel = document.querySelector("#packetLabel");
 const packetDetail = document.querySelector("#packetDetail");
 const eventLog = document.querySelector("#eventLog");
@@ -34,6 +31,9 @@ let linkPaths = new Map();
 
 function centerOf(nodeName) {
   const element = nodes.get(nodeName);
+  if (!element) {
+    return { x: stage.clientWidth / 2, y: stage.clientHeight / 2 };
+  }
   const stageRect = stage.getBoundingClientRect();
   const rect = element.getBoundingClientRect();
   return {
@@ -141,16 +141,12 @@ function eventDuration() {
 function updateCounters(event) {
   tickLabel.textContent = String(event.tick);
   phaseLabel.textContent = event.phase;
-  const queryQueue = queueByName(event, "QueryQueue");
-  const responseQueue = queueByName(event, "ResponseQueue");
-  queryCount.textContent = String(queryQueue.packets.length);
-  responseCount.textContent = String(responseQueue.packets.length);
-  queryBubble.textContent = String(queryQueue.packets.length);
-  responseBubble.textContent = String(responseQueue.packets.length);
+  const packetQueue = queueByName(event, "PacketQueue");
+  packetCount.textContent = String(packetQueue.packets.length);
+  packetBubble.textContent = String(packetQueue.packets.length);
   packetLabel.textContent = event.label;
   packetDetail.textContent = event.detail;
-  renderQueueItems(queryItems, queryQueue.packets, "query");
-  renderQueueItems(responseItems, responseQueue.packets, "response");
+  renderQueueItems(packetItems, packetQueue.packets, "queued");
   renderTimeline(event);
 }
 

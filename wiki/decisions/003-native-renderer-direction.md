@@ -4,13 +4,13 @@
 
 장기 운영 렌더러는 `Bevy 2D`부터 시작하고, 이후 같은 snapshot 경계를 유지한 채 `2.5D`와 `3D` 표현으로 확장한다.
 
-`native-city-viewer`의 `winit + softbuffer` 구현은 학습용 2D viewer와 빠른 디버그 표시로 유지한다. 장기 게임 화면은 `city-sim-core`가 만든 `RenderSnapshot`을 Bevy 쪽 viewer/app이 소비하는 구조로 만든다.
+학습용 `native-city-viewer`의 `winit + softbuffer` 구현은 제거한다. 장기 게임 화면과 viewer 실험은 `city-sim-core`가 만든 `RenderSnapshot`을 Bevy 쪽 viewer/app이 소비하는 구조로 집중한다.
 
 `city-sim-core`는 Bevy에 직접 의존하지 않는다. core는 plain Rust data snapshot을 내보내고, Bevy adapter가 이를 entity, transform, sprite, mesh, material, camera, UI로 변환한다.
 
 ## 배경
 
-현재 `native-city-viewer`는 `SimulationEngine`과 `World`를 직접 읽고 software pixel buffer에 그린다. 이 방식은 작고 명확하지만, 장기 city-builder 화면에 필요한 카메라, asset, 2D/3D 전환, debug overlay, UI, renderer extension을 직접 만들어야 한다.
+기존 `native-city-viewer`는 `SimulationEngine`과 `World`를 직접 읽고 software pixel buffer에 그렸다. 이 방식은 작고 명확하지만, 장기 city-builder 화면에 필요한 카메라, asset, 2D/3D 전환, debug overlay, UI, renderer extension을 직접 만들어야 한다.
 
 프로젝트의 목표 모델은 3D 기반 네이티브 시뮬레이션 코어다. 따라서 장기 렌더러는 2D 학습 viewer보다 asset과 scene 표현이 쉬운 게임 엔진 계층이 필요하다.
 
@@ -27,9 +27,9 @@
 
 ## 영향
 
-- 다음 viewer 작업은 `RenderSnapshot`을 소비하는 Bevy 2D app을 만든다.
-- `native-city-viewer`가 `SimulationEngine`을 직접 읽는 구조는 점진적으로 snapshot 소비 구조로 바꾼다.
-- Bevy 작업은 새 crate로 시작하거나 기존 viewer와 나란히 둔다. softbuffer viewer는 제거하지 않는다.
+- 다음 viewer 작업은 `RenderSnapshot`을 소비하는 Bevy 2D app에 집중한다.
+- `native-city-viewer`는 workspace에서 제거한다.
+- Bevy 작업은 `bevy-city-viewer`에서 계속한다.
 - Bevy ECS는 presentation state를 관리한다. simulation state의 원천은 `World`다.
 - `RenderSnapshot`에는 Bevy 타입을 넣지 않는다. 좌표/회전/스케일은 core-owned POD 형태로 유지하고, Bevy adapter에서 `Transform`으로 바꾼다.
 

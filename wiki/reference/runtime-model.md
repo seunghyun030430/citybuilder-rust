@@ -12,7 +12,7 @@ actor model(메시지 격리)과 ECS(데이터 지향 일괄 갱신)는 상호 �
 ## 우리 프로젝트와의 접점
 
 - `SimulationEngine::tick_with_trace`(`city-sim-core/src/engine.rs`)는 한 tick에서 `observe -> process_due(packets) -> agent decide -> commit -> advance_tick`을 고정 순서로 실행한다. 이는 아래 "game loop / tick scheduling"에서 권장하는 "update 단계는 결정론적이어야 한다"는 원칙과 정확히 맞물린다.
-- `PacketHandlerRuntime::process_due`(`packet/src/lib.rs`)는 due 패킷만 한 번씩 처리하고, 핸들러가 emit한 패킷은 `emitted_after_cycle`로 모아 큐 끝에 다시 넣는다. 즉 **같은 cycle 안에서 재전파하지 않는다.** 이것이 우리가 Kay의 `process_all_messages`(recursion depth 1000-wave)를 의도적으로 버린 지점이다.
+- `PacketRuntime::process_due`(`packet/src/lib.rs`)는 due 패킷만 한 번씩 처리하고, 핸들러가 emit한 패킷은 `emitted_after_cycle`로 모아 큐 끝에 다시 넣는다. 즉 **같은 cycle 안에서 재전파하지 않는다.** 이것이 우리가 Kay의 `process_all_messages`(recursion depth 1000-wave)를 의도적으로 버린 지점이다.
 - Kay에서 계승한 제약 ("actor는 World를 직접 스캔하지 못하고 class inbox 메시지로만 상호작용")은 우리 `PacketHandler::handle`이 `&mut Context`(= `&mut World` + `&Observation`)를 받되, agent 결정은 `PersonBrain::build_frame`이 만든 관측 frame을 통해서만 이뤄지는 구조에 대응한다.
 - 우리는 "물리/배치 갱신은 시스템이 일괄(batch)로, actor 상호작용은 class inbox 패킷을 한 cycle씩"이라는 하이브리드를 목표로 한다. 이는 아래 ECS+actor 결합 사례와 Bevy `FixedUpdate` 스케줄의 선례에 닿아 있다.
 
