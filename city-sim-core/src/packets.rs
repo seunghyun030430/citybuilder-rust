@@ -1,10 +1,11 @@
-use crate::world::{PersonId, PlaceId};
+use crate::world::{MapPosition, PersonId, PlaceId, PlayerId, RoadNodeId};
 use packet::RoutedPacket;
 use time::Tick;
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub enum ActorClass {
     Person,
+    Player,
     NavigationApp,
     EconomySystem,
 }
@@ -19,6 +20,13 @@ impl ActorAddress {
     pub fn person(id: PersonId) -> Self {
         Self {
             class: ActorClass::Person,
+            instance: id.0,
+        }
+    }
+
+    pub fn player(id: PlayerId) -> Self {
+        Self {
+            class: ActorClass::Player,
             instance: id.0,
         }
     }
@@ -39,20 +47,56 @@ impl ActorAddress {
 }
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum NavigationRequester {
+    Person(PersonId),
+    Player(PlayerId),
+}
+
+impl NavigationRequester {
+    pub fn address(self) -> ActorAddress {
+        match self {
+            Self::Person(id) => ActorAddress::person(id),
+            Self::Player(id) => ActorAddress::player(id),
+        }
+    }
+}
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub struct NavigationQuery {
-    pub requester: PersonId,
+    pub requester: NavigationRequester,
     pub origin: PlaceId,
     pub destination: PlaceId,
 }
 
-#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NavigationPacket {
-    pub requester: PersonId,
+    pub requester: NavigationRequester,
     pub origin: PlaceId,
     pub destination: PlaceId,
     pub estimated_seconds: u32,
+    pub path: Vec<MapPosition>,
+    pub route_plan: RoutePlan,
     pub confidence_percent: u8,
     pub source_observed_at: Tick,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RoutePlan {
+    pub node_ids: Vec<RoadNodeId>,
+    pub exit_lanes: Vec<u8>,
+    pub cost_seconds: u32,
+    pub initial_lane_index: Option<u8>,
+}
+
+impl RoutePlan {
+    pub fn empty() -> Self {
+        Self {
+            node_ids: Vec::new(),
+            exit_lanes: Vec::new(),
+            cost_seconds: u32::MAX,
+            initial_lane_index: None,
+        }
+    }
 }
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
@@ -65,7 +109,7 @@ pub enum EconomyPacket {
     },
 }
 
-#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SimulationPacket {
     NavigationQuery(NavigationQuery),
     NavigationPacket(NavigationPacket),
@@ -74,9 +118,9 @@ pub enum SimulationPacket {
 
 impl SimulationPacket {
     pub fn target(&self) -> ActorAddress {
-        match *self {
+        match self {
             SimulationPacket::NavigationQuery(_) => ActorAddress::navigation_app(),
-            SimulationPacket::NavigationPacket(packet) => ActorAddress::person(packet.requester),
+            SimulationPacket::NavigationPacket(packet) => packet.requester.address(),
             SimulationPacket::Economy(_) => ActorAddress::economy_system(),
         }
     }
@@ -99,28 +143,4 @@ pub enum AgentAction {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn simulation_packets_declare_their_target_actor_class() {
-        let query = SimulationPacket::NavigationQuery(NavigationQuery {
-            requester: PersonId(3),
-            origin: PlaceId(1),
-            destination: PlaceId(2),
-        });
-        let response = SimulationPacket::NavigationPacket(NavigationPacket {
-            requester: PersonId(3),
-            origin: PlaceId(1),
-            destination: PlaceId(2),
-            estimated_seconds: 30,
-            confidence_percent: 80,
-            source_observed_at: 10,
-        });
-
-        assert_eq!(query.target(), ActorAddress::navigation_app());
-        assert_eq!(response.target(), ActorAddress::person(PersonId(3)));
-        assert_eq!(query.target_class(), ActorClass::NavigationApp);
-        assert_eq!(response.target_class(), ActorClass::Person);
-    }
-}
+mod tests;

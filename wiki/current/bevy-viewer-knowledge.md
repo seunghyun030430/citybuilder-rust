@@ -107,11 +107,13 @@ Bevy window cursor 좌표는 화면 위쪽이 작은 `y`, 아래쪽이 큰 `y`�
 
 현재 gesture:
 
+- left click: map object selection. 가까운 `Person`, `Place`, `RoadNode`, `RoadSegment`를 `SelectedObject` resource에 저장하고 status modal을 띄운다.
 - left drag: map pan. 단, 하단 HUD 영역 위에서는 막는다.
 - right/middle drag: map pan. UI guard 없이 camera navigation shortcut으로 유지한다.
 - wheel: cursor 기준 zoom.
 
 `HUD_POINTER_GUARD_PX`는 임시 UI guard다. 장기적으로는 UI hover/focus/picking 기반으로 world input을 차단해야 한다.
+선택 status modal도 임시 screen-space guard로 world click을 막는다.
 
 ## Cursor 중심 줌
 
@@ -134,6 +136,9 @@ Wheel zoom은 단순히 projection scale만 바꾸면 화면 중심 기준으로
 현재 UI는 Bevy UI node tree를 명령형으로 재생성한다.
 
 - `UiState.dirty == true`일 때 `ui::rebuild_ui`가 기존 `UiRoot`를 despawn하고 새 tree를 만든다.
+- `SelectedObject` resource가 바뀌어도 `ui::rebuild_ui`가 HUD를 재생성한다. 선택된 객체의 상태 모달은 snapshot만 읽고, `World`를 직접 보지 않는다.
+- `UiState.show_road_graph_overlay`는 Overlays panel의 road graph toggle 상태다. 기본값은 켜짐이다.
+- Route panel의 `Home -> Office` 버튼은 viewer가 직접 `NavigationMap`을 읽지 않고 `Player` actor를 통해 `NavigationApp`에 packet을 보낸다. 응답은 path와 lane-aware `RoutePlan`을 포함한 `NavigationPacket`으로 `Player` navigation mailbox에 들어오고, HUD/route overlay는 `RenderSnapshot.players`만 읽는다.
 - 수시로 바뀌는 값은 `LiveStatusText` component를 붙여 `ui::update_live_status_text`에서 text만 갱신한다.
 - zoom chip은 `CameraControlState.zoom_percent`를 표시한다.
 
@@ -155,6 +160,8 @@ font_assets.add(font)
 - center marking: 얇은 rotated `Sprite`
 - join/cap/junction: `Mesh2d(Circle::new(1.0))` + `MeshMaterial2d<ColorMaterial>`
 - traffic signal: small circle mesh
+- road graph overlay: snapshot의 road edge center path 위에 dashed line, 양방향 chevron, node marker를 얹는다. core에서 `RoadEdge`는 `MovementGraph`를 소유하지만, viewer는 아직 lane connection overlay를 그리지 않고 center graph만 표시한다.
+- player route overlay: `Player`가 받은 마지막 navigation response의 path를 지도 위에 밝은 route line과 endpoint marker로 그린다.
 
 이 구조는 빠른 prototype에는 충분하지만, 브라우저 버전 품질을 맞추려면 다음 개선이 필요하다.
 
@@ -186,8 +193,8 @@ Transform::from_xyz(x, y, z).with_rotation(Quat::from_rotation_z(angle))
 
 주의:
 
-- 현재 vehicle progress는 renderer-only loop animation이다. Core에는 아직 commute progress/arrival state가 없다.
-- 나중에 `Vehicle`, `Trip`, `RouteProgress`가 core에 생기면 viewer-only progress 계산은 제거한다.
+- 현재 vehicle progress는 `RenderLocation::OnTrip { started_at, eta_seconds }`를 기반으로 viewer가 path를 샘플링한다.
+- 나중에 `Vehicle`, `Trip`, `RouteProgress`가 core에 생기면 viewer-side path sampling은 해당 snapshot field를 따르게 바꾼다.
 - 사람이 차를 타고 있을 때 별도 pedestrian entity는 그리지 않는다. 필요하면 passenger/selection overlay로 분리한다.
 
 ## 현재 약점과 다음 개선

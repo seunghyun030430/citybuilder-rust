@@ -1,6 +1,8 @@
 use sim_trace_core::{PacketObject, PacketQueue, QueueSnapshot};
 
-use crate::packets::{ActorAddress, ActorClass, AgentAction, EconomyPacket, SimulationPacket};
+use crate::packets::{
+    ActorAddress, ActorClass, AgentAction, EconomyPacket, NavigationRequester, SimulationPacket,
+};
 use crate::world::{PersonId, PlaceId};
 use packet::Packet;
 
@@ -16,11 +18,11 @@ pub fn queue_snapshot(packets: &[Packet<SimulationPacket>]) -> QueueSnapshot {
 }
 
 pub fn packet_object(packet: &Packet<SimulationPacket>) -> PacketObject {
-    match packet.payload {
+    match &packet.payload {
         SimulationPacket::NavigationQuery(query) => PacketObject::new(
             format!(
                 "navigation-query:{}:{}:{}",
-                id(query.requester),
+                requester(query.requester),
                 place(query.origin),
                 place(query.destination)
             ),
@@ -33,7 +35,7 @@ pub fn packet_object(packet: &Packet<SimulationPacket>) -> PacketObject {
         SimulationPacket::NavigationPacket(response) => PacketObject::new(
             format!(
                 "navigation-packet:{}:{}:{}",
-                id(response.requester),
+                requester(response.requester),
                 place(response.origin),
                 place(response.destination)
             ),
@@ -44,7 +46,7 @@ pub fn packet_object(packet: &Packet<SimulationPacket>) -> PacketObject {
             Some(packet.deliver_at),
         ),
         SimulationPacket::Economy(economy) => PacketObject::new(
-            economy_packet_key(economy),
+            economy_packet_key(*economy),
             "economy-packet",
             "EconomyPacket",
             describe_packet(packet),
@@ -56,20 +58,20 @@ pub fn packet_object(packet: &Packet<SimulationPacket>) -> PacketObject {
 
 pub fn describe_packet(packet: &Packet<SimulationPacket>) -> String {
     let target = describe_actor_address(packet.payload.target());
-    match packet.payload {
+    match &packet.payload {
         SimulationPacket::NavigationQuery(query) => format!(
-            "NavigationQuery target={} person={} origin={} destination={} created={} deliver={}",
+            "NavigationQuery target={} requester={} origin={} destination={} created={} deliver={}",
             target,
-            id(query.requester),
+            requester(query.requester),
             place(query.origin),
             place(query.destination),
             packet.created_at,
             packet.deliver_at
         ),
         SimulationPacket::NavigationPacket(response) => format!(
-            "NavigationPacket target={} person={} eta={}s confidence={} observed={} deliver={}",
+            "NavigationPacket target={} requester={} eta={}s confidence={} observed={} deliver={}",
             target,
-            id(response.requester),
+            requester(response.requester),
             response.estimated_seconds,
             response.confidence_percent,
             response.source_observed_at,
@@ -93,8 +95,8 @@ pub fn describe_packet(packet: &Packet<SimulationPacket>) -> String {
 pub fn describe_action(action: &AgentAction) -> String {
     match *action {
         AgentAction::AskNavigation(query) => format!(
-            "AskNavigation person={} origin={} destination={}",
-            id(query.requester),
+            "AskNavigation requester={} origin={} destination={}",
+            requester(query.requester),
             place(query.origin),
             place(query.destination)
         ),
@@ -121,6 +123,7 @@ fn economy_packet_key(packet: EconomyPacket) -> String {
 pub fn describe_actor_class(class: ActorClass) -> &'static str {
     match class {
         ActorClass::Person => "Person",
+        ActorClass::Player => "Player",
         ActorClass::NavigationApp => "NavigationApp",
         ActorClass::EconomySystem => "EconomySystem",
     }
@@ -136,6 +139,13 @@ fn describe_actor_address(address: ActorAddress) -> String {
 
 fn id(id: PersonId) -> usize {
     id.0
+}
+
+fn requester(requester: NavigationRequester) -> String {
+    match requester {
+        NavigationRequester::Person(id) => format!("person:{}", id.0),
+        NavigationRequester::Player(id) => format!("player:{}", id.0),
+    }
 }
 
 fn place(id: PlaceId) -> usize {

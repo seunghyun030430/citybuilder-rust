@@ -3,7 +3,7 @@ use crate::domain::economy::{
 };
 use crate::domain::land_use::{LeaseId, PlaceId};
 use crate::domain::mobility::Location;
-use crate::packets::{NavigationPacket, NavigationQuery, SimulationPacket};
+use crate::packets::{NavigationPacket, NavigationQuery, NavigationRequester, SimulationPacket};
 use packet::{Packet, Priority};
 use time::Tick;
 
@@ -92,7 +92,7 @@ impl Person {
             tick,
             Priority::Normal,
             SimulationPacket::NavigationQuery(NavigationQuery {
-                requester: self.id,
+                requester: NavigationRequester::Person(self.id),
                 origin,
                 destination,
             }),
@@ -141,24 +141,4 @@ impl AccountHolder for Household {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn person_builds_navigation_message_without_mutating_world() {
-        let person = Person::new(PersonId(7), "Min", PlaceId(1), PlaceId(2));
-
-        let packet = person.ask_navigation(11, PlaceId(1), PlaceId(2));
-
-        assert_eq!(packet.created_at, 11);
-        assert_eq!(packet.deliver_at, 11);
-        assert!(matches!(
-            packet.payload,
-            SimulationPacket::NavigationQuery(NavigationQuery {
-                requester: PersonId(7),
-                origin: PlaceId(1),
-                destination: PlaceId(2),
-            })
-        ));
-    }
-}
+mod tests;

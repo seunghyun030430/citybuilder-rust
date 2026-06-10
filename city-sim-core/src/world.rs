@@ -9,8 +9,12 @@ pub use crate::domain::land_use::{
     ZoneKind,
 };
 pub use crate::domain::mobility::{
-    Location, MapPosition, RoadEdge, RoadEdgeId, RoadKind, RoadNode, RoadNodeId,
+    EdgeTravelDirection, LaneTurn, LaneTurnRule, Location, MapPosition, MovementEdge,
+    MovementEdgeProfile, MovementEndpoint, MovementGraph, MovementMode, PedestrianProfile,
+    RailProfile, RoadEdge, RoadEdgeId, RoadKind, RoadNode, RoadNodeId, VehicleLaneProfile,
+    WaterProfile,
 };
+pub use crate::domain::player::{Player, PlayerApplications, PlayerId, PlayerNavigationApp};
 pub use crate::domain::population::{
     ApplicationMailbox, Household, HouseholdId, HouseholdMember, HouseholdMemberId, Person,
     PersonId, PersonIntent, TaxFilingUnit, TaxFilingUnitId,
@@ -27,6 +31,7 @@ pub struct Event {
 #[derive(Debug, Clone)]
 pub struct World {
     pub persons: Vec<Person>,
+    pub players: Vec<Player>,
     pub households: Vec<Household>,
     pub household_members: Vec<HouseholdMember>,
     pub tax_filing_units: Vec<TaxFilingUnit>,
@@ -73,6 +78,7 @@ impl World {
             persons: vec![
                 Person::new(PersonId(0), "Min", home.id, work.id).with_household(household_id)
             ],
+            players: vec![Player::new(PlayerId(0), "Player")],
             households: vec![Household {
                 id: household_id,
                 name: "Min Household".to_owned(),
@@ -233,6 +239,10 @@ impl World {
         &mut self.persons[id.0]
     }
 
+    pub fn player_mut(&mut self, id: PlayerId) -> &mut Player {
+        &mut self.players[id.0]
+    }
+
     pub fn log(&mut self, tick: Tick, text: impl Into<String>) {
         self.events.push(Event {
             tick,
@@ -308,65 +318,4 @@ fn dedupe_positions(points: Vec<MapPosition>) -> Vec<MapPosition> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn tiny_commute_city_has_a_source_of_truth_road_network() {
-        let world = World::tiny_commute_city();
-
-        assert_eq!(world.road_nodes.len(), 16);
-        assert_eq!(world.road_edges.len(), 24);
-        assert!(world
-            .road_edges
-            .iter()
-            .all(|edge| edge.lanes_per_direction > 0));
-        assert!(world.road_edges.iter().all(|edge| edge.speed_limit_kph > 0));
-    }
-
-    #[test]
-    fn tiny_commute_city_has_household_and_account_foundation() {
-        let world = World::tiny_commute_city();
-
-        assert_eq!(world.persons[0].household, Some(world.households[0].id));
-        assert_eq!(
-            world.households[0].members,
-            vec![world.household_members[0].id]
-        );
-        assert_eq!(
-            world.tax_filing_units[0].members,
-            vec![world.household_members[0].id]
-        );
-        assert_eq!(
-            world.accounts[0].owner,
-            EconomicEntityId::Household(HouseholdId(0))
-        );
-    }
-
-    #[test]
-    fn places_resolve_to_road_attached_positions() {
-        let world = World::tiny_commute_city();
-
-        let home = world.place_position(PlaceId(0));
-        let home_node = world.road_node(world.place(PlaceId(0)).road_node).position;
-
-        assert_ne!(home, home_node);
-        assert_eq!(home, home_node.offset(world.place(PlaceId(0)).offset));
-    }
-
-    #[test]
-    fn road_path_between_places_uses_network_nodes() {
-        let world = World::tiny_commute_city();
-        let path = world.road_path_between_places(PlaceId(0), PlaceId(1));
-
-        assert!(path.len() >= 8);
-        assert_eq!(
-            path.first().copied(),
-            Some(world.place_position(PlaceId(0)))
-        );
-        assert_eq!(path.last().copied(), Some(world.place_position(PlaceId(1))));
-        assert!(world
-            .road_distance_between_places(PlaceId(0), PlaceId(1))
-            .is_some_and(|distance| distance > 1_300.0 && distance < 1_600.0));
-    }
-}
+mod tests;

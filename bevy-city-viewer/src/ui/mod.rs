@@ -6,9 +6,9 @@ mod style;
 use bevy::ecs::hierarchy::ChildSpawnerCommands;
 use bevy::input_focus::InputFocus;
 use bevy::prelude::*;
-use city_sim_core::{RenderIntent, RenderLocation, RenderPlaceKind, RenderSnapshot};
+use city_sim_core::{PlaceId, RenderIntent, RenderLocation, RenderPlaceKind, RenderSnapshot};
 
-use crate::{CameraControlState, SimulationState};
+use crate::{CameraControlState, SelectedObject, SimulationState};
 use hud::spawn_game_hud;
 use menu::{
     spawn_main_menu, spawn_main_menu_modal, spawn_pause_menu, spawn_settings_modal, ModalKind,
@@ -39,6 +39,7 @@ pub(crate) struct UiState {
     dirty: bool,
     settings_camera_inertia: bool,
     settings_city_sound: bool,
+    show_road_graph_overlay: bool,
     pub(crate) speed_scale: u8,
     active_tool: ToolCategory,
     active_panel: ToolPanel,
@@ -52,6 +53,10 @@ impl UiState {
             self.dirty = true;
         }
     }
+
+    pub(crate) fn road_graph_overlay_enabled(&self) -> bool {
+        self.show_road_graph_overlay
+    }
 }
 
 impl Default for UiState {
@@ -61,6 +66,7 @@ impl Default for UiState {
             dirty: true,
             settings_camera_inertia: true,
             settings_city_sound: false,
+            show_road_graph_overlay: true,
             speed_scale: 1,
             active_tool: ToolCategory::Inspect,
             active_panel: ToolPanel::Search,
@@ -93,6 +99,8 @@ pub(crate) enum MenuAction {
     ResetCity,
     ToggleCameraInertia,
     ToggleCitySound,
+    ToggleRoadGraphOverlay,
+    RequestPlayerRoute,
     CycleSpeed,
     SelectRoads,
     SelectZones,
@@ -113,6 +121,7 @@ pub(crate) enum MenuAction {
     OpenWastePanel,
     OpenOverlaysPanel,
     OpenSettingsPanel,
+    ClearSelection,
 }
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
@@ -210,6 +219,7 @@ pub(crate) enum LiveStatusKind {
     Arrived,
     Performance,
     Zoom,
+    PlayerRoute,
 }
 
 #[derive(Component)]
@@ -276,13 +286,14 @@ pub(crate) fn menu_button_interactions(
     mut input_focus: ResMut<InputFocus>,
     mut ui: ResMut<UiState>,
     mut sim: ResMut<SimulationState>,
+    mut selected: ResMut<SelectedObject>,
     mut buttons: MenuButtonInteractionQuery,
 ) {
     for (entity, interaction, menu_button, mut background, mut border, mut button) in &mut buttons {
         match *interaction {
             Interaction::Pressed => {
                 input_focus.set(entity);
-                apply_menu_action(menu_button.action, &mut ui, &mut sim);
+                apply_menu_action(menu_button.action, &mut ui, &mut sim, &mut selected);
                 button.set_changed();
             }
             Interaction::Hovered => {
@@ -300,10 +311,16 @@ pub(crate) fn menu_button_interactions(
     }
 }
 
-fn apply_menu_action(action: MenuAction, ui: &mut UiState, sim: &mut SimulationState) {
+fn apply_menu_action(
+    action: MenuAction,
+    ui: &mut UiState,
+    sim: &mut SimulationState,
+    selected: &mut SelectedObject,
+) {
     match action {
         MenuAction::Continue | MenuAction::CreateCity => {
             sim.reset_city();
+            selected.set(None);
             ui.set_screen(UiScreen::Playing);
         }
         MenuAction::NewCity => ui.set_screen(UiScreen::NewCity),
@@ -314,7 +331,12 @@ fn apply_menu_action(action: MenuAction, ui: &mut UiState, sim: &mut SimulationS
         MenuAction::Resume => ui.set_screen(UiScreen::Playing),
         MenuAction::ResetCity => {
             sim.reset_city();
+            selected.set(None);
             ui.set_screen(UiScreen::Playing);
+        }
+        MenuAction::ClearSelection => {
+            selected.set(None);
+            ui.dirty = true;
         }
         MenuAction::ToggleCameraInertia => {
             ui.settings_camera_inertia = !ui.settings_camera_inertia;
@@ -322,6 +344,14 @@ fn apply_menu_action(action: MenuAction, ui: &mut UiState, sim: &mut SimulationS
         }
         MenuAction::ToggleCitySound => {
             ui.settings_city_sound = !ui.settings_city_sound;
+            ui.dirty = true;
+        }
+        MenuAction::ToggleRoadGraphOverlay => {
+            ui.show_road_graph_overlay = !ui.show_road_graph_overlay;
+            ui.dirty = true;
+        }
+        MenuAction::RequestPlayerRoute => {
+            sim.request_player_navigation(PlaceId(0), PlaceId(1));
             ui.dirty = true;
         }
         MenuAction::CycleSpeed => {
@@ -380,8 +410,9 @@ pub(crate) fn rebuild_ui(
     roots: Query<Entity, With<UiRoot>>,
     sim: Res<SimulationState>,
     camera_state: Res<CameraControlState>,
+    selected: Res<SelectedObject>,
 ) {
-    if !ui.dirty {
+    if !ui.dirty && !selected.is_changed() {
         return;
     }
 
@@ -398,11 +429,25 @@ pub(crate) fn rebuild_ui(
         UiScreen::NewCity => spawn_main_menu_modal(&mut commands, &fonts, ModalKind::NewCity),
         UiScreen::LoadCity => spawn_main_menu_modal(&mut commands, &fonts, ModalKind::LoadCity),
         UiScreen::Settings => spawn_settings_modal(&mut commands, &fonts, &ui),
-        UiScreen::Playing => {
-            spawn_game_hud(&mut commands, &fonts, &snapshot, &ui, &camera_state, false)
-        }
+        UiScreen::Playing => spawn_game_hud(
+            &mut commands,
+            &fonts,
+            &snapshot,
+            &ui,
+            &camera_state,
+            &selected,
+            false,
+        ),
         UiScreen::PauseMenu => {
-            spawn_game_hud(&mut commands, &fonts, &snapshot, &ui, &camera_state, true);
+            spawn_game_hud(
+                &mut commands,
+                &fonts,
+                &snapshot,
+                &ui,
+                &camera_state,
+                &selected,
+                true,
+            );
             spawn_pause_menu(&mut commands, &fonts);
         }
     }
@@ -521,6 +566,7 @@ pub(super) fn live_status_text(
 ) -> String {
     match kind {
         LiveStatusKind::Clock => format_clock(snapshot.tick),
+        LiveStatusKind::PlayerRoute => player_route_text(snapshot),
         LiveStatusKind::Date => {
             let phase = if paused {
                 "PAUSED"
@@ -544,6 +590,35 @@ pub(super) fn live_status_text(
         ),
         LiveStatusKind::Zoom => "100".to_owned(),
     }
+}
+
+fn player_route_text(snapshot: &RenderSnapshot) -> String {
+    let Some(player) = snapshot.players.first() else {
+        return "Player actor 없음".to_owned();
+    };
+    let Some(response) = player.navigation_responses.last() else {
+        if snapshot.queues.pending_queries > 0 || snapshot.queues.pending_responses > 0 {
+            return "길찾기 응답 대기 중".to_owned();
+        }
+        return "아직 요청 없음".to_owned();
+    };
+
+    format!(
+        "{} -> {} / ETA {}s / confidence {}%",
+        place_name(snapshot, response.origin),
+        place_name(snapshot, response.destination),
+        response.estimated_seconds,
+        response.confidence_percent
+    )
+}
+
+fn place_name(snapshot: &RenderSnapshot, id: PlaceId) -> &str {
+    snapshot
+        .places
+        .iter()
+        .find(|place| place.place_id == id)
+        .map(|place| place.name.as_str())
+        .unwrap_or("?")
 }
 
 fn format_clock(tick: u64) -> String {
@@ -594,7 +669,7 @@ pub(super) fn tool_panel_summary(panel: ToolPanel) -> &'static str {
         ToolPanel::Water => "상수도 공급 상태 요약 패널 자리입니다.",
         ToolPanel::Sewage => "하수 처리 상태 요약 패널 자리입니다.",
         ToolPanel::Waste => "폐기물 수거와 처리 상태 요약 패널 자리입니다.",
-        ToolPanel::Overlays => "지도 오버레이 토글이 들어올 영역입니다.",
+        ToolPanel::Overlays => "도로망, 보행망, 교통량처럼 지도 위에 얹는 진단 레이어입니다.",
         ToolPanel::Settings => "UI와 카메라 설정을 붙일 영역입니다.",
     }
 }

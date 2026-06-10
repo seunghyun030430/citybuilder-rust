@@ -154,6 +154,35 @@ sequenceDiagram
 - `Soft packet`은 지연되거나 낡을 수 있다. 예: 네비게이션 응답, 가격 알림, 배달앱 제안.
 - `Trace`는 관측만 하며 시뮬레이션 결과에 영향을 주지 않는다.
 
+## Current Navigation Contract
+
+현재 `NavigationApp`은 `Application` actor 성격의 soft service다.
+
+- `Person`/`Player`는 `NavigationQuery` packet을 보낸다.
+- `PacketRuntime`은 `NavigationApp` handler로 dispatch한다.
+- `NavigationApp`은 생성 시점의 `NavigationMap` snapshot만 읽고, handler 안에서 `World` 전체를 직접 스캔하지 않는다.
+- 응답은 `NavigationPacket`이고, 지도 polyline용 `path`와 lane-aware 실행 계획인 `RoutePlan`을 함께 싣는다.
+- `RoutePlan.node_ids`는 통과할 road node 순서다.
+- `RoutePlan.exit_lanes`는 각 node hop에서 선택한 outgoing lane index다. 길이는 `node_ids.len() - 1`이다.
+- `RoutePlan.initial_lane_index`는 첫 edge 진입 lane이다.
+- `RoutePlan.cost_seconds`는 lane graph Dijkstra 비용이다. 현재는 edge travel time, turn penalty, lane-change penalty를 합산한다.
+
+현재 lane routing은 JS prototype의 lane 기반 Dijkstra를 native core로 옮긴 최소형이다.
+
+- `RoadEdge`는 도로의 렌더/형상 source of truth다.
+- `RoadEdge.movement_graphs`는 도로가 소유한 이동 그래프 조각이다. 현재 기본 그래프는 `MovementMode::Vehicle`이다.
+- `VehicleLaneGraph`는 `RoadEdge.movement_graphs`에서 vehicle lane profile만 뽑아 만든 navigation application snapshot이다.
+- `MovementEdge`는 generic graph connection이고, 이동 방식별 세부 값은 `MovementEdgeProfile`에 들어간다.
+- `VehicleLaneProfile.lanes_per_direction`을 lane state 공간으로 사용한다.
+- `VehicleLaneProfile.lane_turns`로 방향별/차선별 허용 회전을 명시할 수 있다.
+- 명시 규칙이 없으면 기본 규칙을 쓴다: 1차선은 좌/직/우, 다차선의 0번 lane은 좌/직, 마지막 lane은 우/직, 중간 lane은 직진이다.
+- `VehicleLaneProfile.allow_uturn`이 true일 때만 U-turn을 허용한다.
+- 같은 incoming edge 안에서 lane을 바꾸는 state transition은 lane 차이당 0.75초 비용을 가진다.
+- 순수 graph algorithm은 `graph::Graph` trait에 둔다. `Graph` 구현체는 `neighbors(state)`만 제공하고, `dijkstra`/`astar`는 graph layer의 기본 메서드로 실행한다.
+- `VehicleLaneGraph`는 `Graph<State = LaneRouteSearchState>`를 구현한다. 따라서 lane graph는 이웃 생성 규칙만 알고, Dijkstra/A* 루프는 알지 않는다.
+
+아직 traffic-aware cache, one-way semantics, roundabout 전용 규칙, 예약 기반 hard packet은 없다. 이들은 lane route plan 위에 얹을 다음 계층이다.
+
 ## Kay Difference
 
 Kay는 `process_all_messages()` 안에서 `single_message_cycle()`을 최대 1000번 반복해 메시지 연쇄를 계속 밀어낸다.

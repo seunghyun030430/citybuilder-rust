@@ -1,7 +1,9 @@
+use crate::packets::NavigationPacket;
 use crate::world::{
     Location, MapPosition, Person, PersonId, PersonIntent, PlaceId, PlaceKind, RoadEdge,
     RoadEdgeId, RoadKind, RoadNode, RoadNodeId, World,
 };
+use crate::world::{Player, PlayerId};
 use time::Tick;
 
 #[derive(Debug, Clone)]
@@ -11,6 +13,7 @@ pub struct RenderSnapshot {
     pub road_nodes: Vec<RenderRoadNode>,
     pub road_edges: Vec<RenderRoadEdge>,
     pub persons: Vec<RenderPerson>,
+    pub players: Vec<RenderPlayer>,
     pub queues: RenderQueues,
     pub last_event: Option<RenderEvent>,
 }
@@ -40,6 +43,7 @@ impl RenderSnapshot {
                 .iter()
                 .map(|person| RenderPerson::from_world(world, person))
                 .collect(),
+            players: world.players.iter().map(RenderPlayer::from).collect(),
             queues: RenderQueues {
                 pending_queries,
                 pending_responses,
@@ -93,6 +97,23 @@ impl RenderPlace {
             traffic_cell: place.traffic_cell,
             road_node: place.road_node,
             position: world.place_position(place.id).into(),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct RenderPlayer {
+    pub player_id: PlayerId,
+    pub name: String,
+    pub navigation_responses: Vec<NavigationPacket>,
+}
+
+impl From<&Player> for RenderPlayer {
+    fn from(player: &Player) -> Self {
+        Self {
+            player_id: player.id,
+            name: player.name.clone(),
+            navigation_responses: player.applications.navigation.responses.clone(),
         }
     }
 }
@@ -162,8 +183,14 @@ impl RenderRoadEdge {
             to: edge.to,
             path,
             kind: edge.kind.into(),
-            lanes_per_direction: edge.lanes_per_direction,
-            speed_limit_kph: edge.speed_limit_kph,
+            lanes_per_direction: edge
+                .vehicle_lane_profile()
+                .map(|profile| profile.lanes_per_direction)
+                .unwrap_or(1),
+            speed_limit_kph: edge
+                .vehicle_lane_profile()
+                .map(|profile| profile.speed_limit_kph)
+                .unwrap_or(1),
             has_sidewalks: edge.has_sidewalks,
             road_width_m: road_width_m(edge),
             carriageway_width_m: carriageway_width_m(edge),
@@ -305,6 +332,11 @@ fn road_width_m(edge: &RoadEdge) -> f32 {
 }
 
 fn carriageway_width_m(edge: &RoadEdge) -> f32 {
-    let lane_count = u32::from(edge.lanes_per_direction.max(1)) * 2;
+    let lane_count = u32::from(
+        edge.vehicle_lane_profile()
+            .map(|profile| profile.lanes_per_direction)
+            .unwrap_or(1)
+            .max(1),
+    ) * 2;
     lane_count as f32 * 3.2
 }

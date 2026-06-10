@@ -1,4 +1,4 @@
-use crate::packets::{AgentAction, NavigationQuery};
+use crate::packets::{AgentAction, NavigationQuery, NavigationRequester};
 use crate::world::{Location, Person, PersonId, PersonIntent};
 use time::Tick;
 
@@ -27,7 +27,7 @@ impl PersonBrain {
                 current_location: person.location,
             },
             intent: person.intent.clone(),
-            latest_navigation: person.applications.navigation.last().copied(),
+            latest_navigation: person.applications.navigation.last().cloned(),
         }
     }
 
@@ -42,7 +42,7 @@ impl PersonBrain {
 
         match (&frame.intent, frame.local.current_location) {
             (PersonIntent::Idle, Location::AtPlace(place)) if place == home => {
-                if let Some(packet) = frame.latest_navigation {
+                if let Some(packet) = &frame.latest_navigation {
                     if packet.destination == work {
                         return vec![AgentAction::StartCommute {
                             person: frame.self_id,
@@ -53,13 +53,13 @@ impl PersonBrain {
                 }
 
                 vec![AgentAction::AskNavigation(NavigationQuery {
-                    requester: frame.self_id,
+                    requester: NavigationRequester::Person(frame.self_id),
                     origin: home,
                     destination: work,
                 })]
             }
             (PersonIntent::WaitingForNavigation { destination }, _) => {
-                if let Some(packet) = frame.latest_navigation {
+                if let Some(packet) = &frame.latest_navigation {
                     if packet.destination == *destination {
                         return vec![AgentAction::StartCommute {
                             person: frame.self_id,

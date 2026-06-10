@@ -1,13 +1,15 @@
 use crate::agent::PersonBrain;
 use crate::applications::{SimulationPacketContext, SimulationPacketHandler};
 use crate::observer::Observer;
-use crate::packets::{ActorClass, AgentAction, SimulationPacket};
+use crate::packets::{
+    ActorClass, AgentAction, NavigationPacket, NavigationRequester, SimulationPacket,
+};
 use crate::render_snapshot::RenderSnapshot;
 use crate::systems::trips::{complete_due_trips, TripCompletion};
 use crate::trace_adapter::{
     describe_action, describe_actor_class, describe_packet, queue_snapshot,
 };
-use crate::world::{Location, PersonIntent, World};
+use crate::world::{Location, PersonIntent, PlaceId, PlayerId, World};
 use packet::{HandledPacket, PacketRuntime};
 use sim_trace_core::{TickTrace, TraceEvent};
 use time::{Tick, Time};
@@ -27,6 +29,10 @@ impl SimulationEngine {
         );
         packets.register(
             ActorClass::Person,
+            SimulationPacketHandler::application_mailbox(),
+        );
+        packets.register(
+            ActorClass::Player,
             SimulationPacketHandler::application_mailbox(),
         );
 
@@ -119,7 +125,7 @@ impl SimulationEngine {
         self.packets
             .packets()
             .iter()
-            .filter(|packet| matches!(packet.payload, SimulationPacket::NavigationQuery(_)))
+            .filter(|packet| matches!(&packet.payload, SimulationPacket::NavigationQuery(_)))
             .count()
     }
 
@@ -127,7 +133,7 @@ impl SimulationEngine {
         self.packets
             .packets()
             .iter()
-            .filter(|packet| matches!(packet.payload, SimulationPacket::NavigationPacket(_)))
+            .filter(|packet| matches!(&packet.payload, SimulationPacket::NavigationPacket(_)))
             .count()
     }
 
@@ -138,6 +144,31 @@ impl SimulationEngine {
             self.pending_query_count(),
             self.pending_response_count(),
         )
+    }
+
+    pub fn request_player_navigation(
+        &mut self,
+        player: PlayerId,
+        origin: PlaceId,
+        destination: PlaceId,
+    ) {
+        let tick = self.time.current_tick();
+        let packet = self.world.players[player.0].ask_navigation(tick, origin, destination);
+        self.packets.send(packet);
+        self.world.log(
+            tick,
+            format!(
+                "player {:?} asked navigation app from {:?} to {:?}",
+                player, origin, destination
+            ),
+        );
+    }
+
+    pub fn player_navigation_responses(&self, player: PlayerId) -> &[NavigationPacket] {
+        &self.world.players[player.0]
+            .applications
+            .navigation
+            .responses
     }
 
     fn record_handled_packets(
@@ -203,21 +234,22 @@ impl SimulationEngine {
         for action in &actions {
             match action {
                 AgentAction::AskNavigation(query) => {
-                    let packet = self.world.persons[query.requester.0].ask_navigation(
+                    let NavigationRequester::Person(person_id) = query.requester else {
+                        continue;
+                    };
+                    let packet = self.world.persons[person_id.0].ask_navigation(
                         tick,
                         query.origin,
                         query.destination,
                     );
-                    let person = self.world.person_mut(query.requester);
+                    let person = self.world.person_mut(person_id);
                     person.intent = PersonIntent::WaitingForNavigation {
                         destination: query.destination,
                     };
 
                     self.packets.send(packet);
-                    self.world.log(
-                        tick,
-                        format!("person {:?} asked navigation app", query.requester),
-                    );
+                    self.world
+                        .log(tick, format!("person {:?} asked navigation app", person_id));
                 }
                 AgentAction::StartCommute {
                     person,
@@ -258,135 +290,4 @@ impl SimulationEngine {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::trace_adapter::PACKET_QUEUE;
-    use crate::world::PersonIntent;
-    use packet::{Packet, Priority};
-
-    #[test]
-    fn application_packet_arrives_before_the_next_decision_that_uses_it() {
-        let mut engine = SimulationEngine::new(World::tiny_commute_city());
-
-        engine.tick();
-        assert!(matches!(engine.world.persons[0].intent, PersonIntent::Idle));
-
-        engine.tick();
-        assert!(matches!(
-            engine.world.persons[0].intent,
-            PersonIntent::WaitingForNavigation { .. }
-        ));
-        assert_eq!(engine.pending_query_count(), 1);
-
-        engine.tick();
-        assert_eq!(engine.pending_query_count(), 0);
-        assert_eq!(engine.pending_response_count(), 1);
-        assert!(matches!(
-            engine.world.persons[0].intent,
-            PersonIntent::WaitingForNavigation { .. }
-        ));
-
-        engine.tick();
-        assert_eq!(engine.pending_response_count(), 0);
-        assert!(matches!(
-            engine.world.persons[0].intent,
-            PersonIntent::Commuting { .. }
-        ));
-    }
-
-    #[test]
-    fn due_queries_are_processed_to_a_barrier_before_decisions() {
-        let mut engine = SimulationEngine::new(World::tiny_commute_city());
-        engine.time.set_current_tick(10);
-
-        let person = engine.world.persons[0].id;
-        let home = engine.world.persons[0].home;
-        let work = engine.world.persons[0].work;
-        engine.world.persons[0].intent = PersonIntent::WaitingForNavigation { destination: work };
-        engine.packets.send(Packet::new(
-            9,
-            10,
-            Priority::Normal,
-            SimulationPacket::NavigationQuery(crate::packets::NavigationQuery {
-                requester: person,
-                origin: home,
-                destination: work,
-            }),
-        ));
-
-        engine.tick();
-
-        assert_eq!(engine.pending_query_count(), 0);
-        assert_eq!(engine.pending_response_count(), 1);
-    }
-
-    #[test]
-    fn trace_events_are_domain_agnostic_queue_snapshots() {
-        let mut engine = SimulationEngine::new(World::tiny_commute_city());
-
-        let tick = engine.tick_with_trace();
-
-        assert!(tick
-            .events
-            .iter()
-            .all(|event| { event.queues.iter().any(|queue| queue.name == PACKET_QUEUE) }));
-    }
-
-    #[test]
-    fn render_snapshot_exposes_renderer_boundary_without_world_access() {
-        let mut engine = SimulationEngine::new(World::tiny_commute_city());
-        engine.tick();
-
-        let snapshot = engine.render_snapshot();
-
-        assert_eq!(snapshot.tick, engine.time.current_tick());
-        assert_eq!(snapshot.places.len(), 2);
-        assert!(!snapshot.road_nodes.is_empty());
-        assert!(!snapshot.road_edges.is_empty());
-        assert_eq!(snapshot.persons.len(), 1);
-        assert_eq!(
-            snapshot.queues.pending_queries,
-            engine.pending_query_count()
-        );
-        assert_eq!(
-            snapshot.queues.pending_responses,
-            engine.pending_response_count()
-        );
-        assert_eq!(snapshot.persons[0].person_id, engine.world.persons[0].id);
-        assert_eq!(snapshot.places[0].place_id, engine.world.places[0].id);
-        assert_eq!(
-            snapshot.places[0].position,
-            engine
-                .world
-                .place_position(engine.world.places[0].id)
-                .into()
-        );
-    }
-
-    #[test]
-    fn start_commute_action_records_trip_timing() {
-        let mut engine = SimulationEngine::new(World::tiny_commute_city());
-        engine.time.set_current_tick(20);
-
-        let person = engine.world.persons[0].id;
-        let work = engine.world.persons[0].work;
-        engine.commit(
-            20,
-            vec![AgentAction::StartCommute {
-                person,
-                destination: work,
-                eta_seconds: 3,
-            }],
-        );
-
-        assert!(matches!(
-            engine.world.persons[0].location,
-            Location::OnTrip {
-                to,
-                started_at: 20,
-                eta_seconds: 3,
-                ..
-            } if to == work
-        ));
-    }
-}
+mod tests;
