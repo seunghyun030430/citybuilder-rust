@@ -11,7 +11,7 @@ pub use crate::domain::land_use::{
 pub use crate::domain::mobility::{
     EdgeTravelDirection, LaneTurn, LaneTurnRule, Location, MapPosition, MovementEdge,
     MovementEdgeProfile, MovementEndpoint, MovementGraph, MovementMode, PedestrianProfile,
-    RailProfile, RoadEdge, RoadEdgeId, RoadKind, RoadNode, RoadNodeId, VehicleLaneProfile,
+    RailProfile, RoadEdge, RoadEdgeId, RoadKind, RoadNode, RoadNodeId, RoadwayProfile,
     WaterProfile,
 };
 pub use crate::domain::player::{Player, PlayerApplications, PlayerId, PlayerNavigationApp};

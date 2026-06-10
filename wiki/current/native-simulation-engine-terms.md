@@ -170,16 +170,16 @@ sequenceDiagram
 현재 lane routing은 JS prototype의 lane 기반 Dijkstra를 native core로 옮긴 최소형이다.
 
 - `RoadEdge`는 도로의 렌더/형상 source of truth다.
-- `RoadEdge.movement_graphs`는 도로가 소유한 이동 그래프 조각이다. 현재 기본 그래프는 `MovementMode::Vehicle`이다.
-- `VehicleLaneGraph`는 `RoadEdge.movement_graphs`에서 vehicle lane profile만 뽑아 만든 navigation application snapshot이다.
+- `RoadEdge.movement_graphs`는 도로가 소유한 이동 그래프 조각이다. 현재 기본 그래프는 `MovementMode::Roadway`이다.
+- `RoadwayGraph`는 `RoadEdge.movement_graphs`에서 roadway profile만 뽑아 만든 navigation application snapshot이다.
 - `MovementEdge`는 generic graph connection이고, 이동 방식별 세부 값은 `MovementEdgeProfile`에 들어간다.
-- `VehicleLaneProfile.lanes_per_direction`을 lane state 공간으로 사용한다.
-- `VehicleLaneProfile.lane_turns`로 방향별/차선별 허용 회전을 명시할 수 있다.
+- `RoadwayProfile.lanes_per_direction`을 lane state 공간으로 사용한다.
+- `RoadwayProfile.lane_turns`로 방향별/차선별 허용 회전을 명시할 수 있다.
 - 명시 규칙이 없으면 기본 규칙을 쓴다: 1차선은 좌/직/우, 다차선의 0번 lane은 좌/직, 마지막 lane은 우/직, 중간 lane은 직진이다.
-- `VehicleLaneProfile.allow_uturn`이 true일 때만 U-turn을 허용한다.
+- `RoadwayProfile.allow_uturn`이 true일 때만 U-turn을 허용한다.
 - 같은 incoming edge 안에서 lane을 바꾸는 state transition은 lane 차이당 0.75초 비용을 가진다.
 - 순수 graph algorithm은 `graph::Graph` trait에 둔다. `Graph` 구현체는 `neighbors(state)`만 제공하고, `dijkstra`/`astar`는 graph layer의 기본 메서드로 실행한다.
-- `VehicleLaneGraph`는 `Graph<State = LaneRouteSearchState>`를 구현한다. 따라서 lane graph는 이웃 생성 규칙만 알고, Dijkstra/A* 루프는 알지 않는다.
+- `RoadwayGraph`는 `Graph<Node = RoadwayNode>`를 구현한다. 따라서 lane graph는 edge 생성 규칙만 알고, Dijkstra/A* 루프는 알지 않는다.
 
 아직 traffic-aware cache, one-way semantics, roundabout 전용 규칙, 예약 기반 hard packet은 없다. 이들은 lane route plan 위에 얹을 다음 계층이다.
 

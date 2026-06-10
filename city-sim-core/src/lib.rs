@@ -22,5 +22,5 @@ pub use world::{
     MovementEdgeProfile, MovementEndpoint, MovementGraph, MovementMode, PedestrianProfile, Person,
     PersonId, PersonIntent, Place, PlaceId, PlaceKind, Player, PlayerApplications, PlayerId,
     PlayerNavigationApp, RailProfile, RoadEdge, RoadEdgeId, RoadKind, RoadNode, RoadNodeId,
-    TaxFilingUnit, TaxFilingUnitId, VehicleLaneProfile, WaterProfile, World,
+    RoadwayProfile, TaxFilingUnit, TaxFilingUnitId, WaterProfile, World,
 };

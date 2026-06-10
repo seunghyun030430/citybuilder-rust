@@ -184,11 +184,11 @@ impl RenderRoadEdge {
             path,
             kind: edge.kind.into(),
             lanes_per_direction: edge
-                .vehicle_lane_profile()
+                .roadway_profile()
                 .map(|profile| profile.lanes_per_direction)
                 .unwrap_or(1),
             speed_limit_kph: edge
-                .vehicle_lane_profile()
+                .roadway_profile()
                 .map(|profile| profile.speed_limit_kph)
                 .unwrap_or(1),
             has_sidewalks: edge.has_sidewalks,
@@ -333,7 +333,7 @@ fn road_width_m(edge: &RoadEdge) -> f32 {
 
 fn carriageway_width_m(edge: &RoadEdge) -> f32 {
     let lane_count = u32::from(
-        edge.vehicle_lane_profile()
+        edge.roadway_profile()
             .map(|profile| profile.lanes_per_direction)
             .unwrap_or(1)
             .max(1),

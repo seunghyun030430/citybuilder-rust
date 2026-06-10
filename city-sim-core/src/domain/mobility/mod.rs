@@ -30,7 +30,7 @@ pub struct LaneTurnRule {
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum MovementMode {
-    Vehicle,
+    Roadway,
     Pedestrian,
     Rail,
     Water,
@@ -43,15 +43,15 @@ pub struct MovementGraph {
 }
 
 impl MovementGraph {
-    pub fn vehicle_lanes(
+    pub fn roadway(
         from: MovementEndpoint,
         to: MovementEndpoint,
         lanes_per_direction: u8,
         speed_limit_kph: u16,
     ) -> Self {
         Self {
-            mode: MovementMode::Vehicle,
-            edges: vec![MovementEdge::vehicle_lanes(
+            mode: MovementMode::Roadway,
+            edges: vec![MovementEdge::roadway(
                 from,
                 to,
                 lanes_per_direction,
@@ -69,7 +69,7 @@ pub struct MovementEdge {
 }
 
 impl MovementEdge {
-    pub fn vehicle_lanes(
+    pub fn roadway(
         from: MovementEndpoint,
         to: MovementEndpoint,
         lanes_per_direction: u8,
@@ -78,7 +78,7 @@ impl MovementEdge {
         Self {
             from,
             to,
-            profile: MovementEdgeProfile::VehicleLane(VehicleLaneProfile {
+            profile: MovementEdgeProfile::Roadway(RoadwayProfile {
                 lanes_per_direction,
                 lane_turns: Vec::new(),
                 allow_uturn: false,
@@ -115,14 +115,14 @@ impl MovementEndpoint {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MovementEdgeProfile {
-    VehicleLane(VehicleLaneProfile),
+    Roadway(RoadwayProfile),
     Pedestrian(PedestrianProfile),
     Rail(RailProfile),
     Water(WaterProfile),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct VehicleLaneProfile {
+pub struct RoadwayProfile {
     pub lanes_per_direction: u8,
     pub lane_turns: Vec<LaneTurnRule>,
     pub allow_uturn: bool,
@@ -222,7 +222,7 @@ impl RoadEdge {
             to,
             geometry: Vec::new(),
             kind: RoadKind::Street,
-            movement_graphs: vec![MovementGraph::vehicle_lanes(
+            movement_graphs: vec![MovementGraph::roadway(
                 MovementEndpoint::RoadNode(from),
                 MovementEndpoint::RoadNode(to),
                 lanes_per_direction,
@@ -260,34 +260,34 @@ impl RoadEdge {
         }
     }
 
-    pub fn vehicle_graph(&self) -> Option<&MovementGraph> {
+    pub fn roadway_graph(&self) -> Option<&MovementGraph> {
         self.movement_graphs
             .iter()
-            .find(|graph| graph.mode == MovementMode::Vehicle)
+            .find(|graph| graph.mode == MovementMode::Roadway)
     }
 
-    pub fn vehicle_graph_mut(&mut self) -> Option<&mut MovementGraph> {
+    pub fn roadway_graph_mut(&mut self) -> Option<&mut MovementGraph> {
         self.movement_graphs
             .iter_mut()
-            .find(|graph| graph.mode == MovementMode::Vehicle)
+            .find(|graph| graph.mode == MovementMode::Roadway)
     }
 
-    pub fn vehicle_lane_profile(&self) -> Option<&VehicleLaneProfile> {
-        self.vehicle_graph()?
+    pub fn roadway_profile(&self) -> Option<&RoadwayProfile> {
+        self.roadway_graph()?
             .edges
             .iter()
             .find_map(|edge| match &edge.profile {
-                MovementEdgeProfile::VehicleLane(profile) => Some(profile),
+                MovementEdgeProfile::Roadway(profile) => Some(profile),
                 _ => None,
             })
     }
 
-    pub fn vehicle_lane_profile_mut(&mut self) -> Option<&mut VehicleLaneProfile> {
-        self.vehicle_graph_mut()?
+    pub fn roadway_profile_mut(&mut self) -> Option<&mut RoadwayProfile> {
+        self.roadway_graph_mut()?
             .edges
             .iter_mut()
             .find_map(|edge| match &mut edge.profile {
-                MovementEdgeProfile::VehicleLane(profile) => Some(profile),
+                MovementEdgeProfile::Roadway(profile) => Some(profile),
                 _ => None,
             })
     }

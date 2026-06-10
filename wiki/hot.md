@@ -12,7 +12,7 @@
 ## 다음 후보
 
 - 세금 없이도 동작하는 경제주체 기반을 `wiki/drafts/economic-entity-foundation.md` 순서대로 검증한다.
-- `city-sim-core`의 임시 study map은 4x4 grid road network다. `RoadEdge`는 `MovementGraph`를 소유하고, `NavigationSystem`은 `World` helper를 직접 호출하지 않고 생성 시점의 `NavigationMap`/`VehicleLaneGraph` snapshot으로 응답한다. 응답은 center path와 lane-aware `RoutePlan`을 함께 싣는다.
+- `city-sim-core`의 임시 study map은 4x4 grid road network다. `RoadEdge`는 `MovementGraph`를 소유하고, `NavigationSystem`은 `World` helper를 직접 호출하지 않고 생성 시점의 `NavigationMap`/`RoadwayGraph` snapshot으로 응답한다. 응답은 center path와 lane-aware `RoutePlan`을 함께 싣는다.
 - `TrafficReservation`으로 hard barrier message의 최소 테스트를 만든다.
 - `ApplicationSystem` 중심 query/response는 `SimulationPacket` 단일 큐와 `PacketRuntime`으로 통합됐다. 현재 런타임은 payload 내용을 직접 해석하지 않고 `RoutedPacket::target_class()`로 actor class 핸들러를 고른다. 아직 완전한 erased message/codegen/class inbox map은 아니다.
 - `bevy-city-viewer`에 camera pan/zoom, selection overlay, snapshot diff 정책을 다듬는다.

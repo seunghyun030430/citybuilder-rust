@@ -84,8 +84,8 @@ fn lane_route_selects_a_lane_that_can_make_the_next_turn() {
         40,
     );
     approach
-        .vehicle_lane_profile_mut()
-        .expect("vehicle lane profile")
+        .roadway_profile_mut()
+        .expect("roadway profile")
         .lane_turns = vec![
         LaneTurnRule {
             direction: EdgeTravelDirection::Forward,
@@ -134,8 +134,8 @@ fn lane_route_uses_an_alternate_path_when_turn_rules_block_the_short_path() {
         40,
     );
     blocked_approach
-        .vehicle_lane_profile_mut()
-        .expect("vehicle lane profile")
+        .roadway_profile_mut()
+        .expect("roadway profile")
         .lane_turns = vec![
         LaneTurnRule {
             direction: EdgeTravelDirection::Forward,

@@ -1,9 +1,9 @@
 use super::SimulationPacketContext;
-use crate::graph::{Graph, GraphLink};
+use crate::graph::{Graph, GraphEdge};
 use crate::packets::{NavigationPacket, RoutePlan, SimulationPacket};
 use crate::world::{
     EdgeTravelDirection, LaneTurn, LaneTurnRule, MapPosition, MovementEdge, MovementEdgeProfile,
-    MovementMode, PlaceId, RoadNodeId, VehicleLaneProfile, World,
+    MovementMode, PlaceId, RoadNodeId, RoadwayProfile, World,
 };
 use packet::{Packet, PacketHandler, Priority};
 use time::Tick;
@@ -77,7 +77,7 @@ impl Default for NavigationSystem {
 pub struct NavigationMap {
     places: Vec<NavigationPlace>,
     nodes: Vec<NavigationNode>,
-    vehicle_lanes: VehicleLaneGraph,
+    roadway: RoadwayGraph,
 }
 
 impl NavigationMap {
@@ -85,7 +85,7 @@ impl NavigationMap {
         Self {
             places: Vec::new(),
             nodes: Vec::new(),
-            vehicle_lanes: VehicleLaneGraph::empty(),
+            roadway: RoadwayGraph::empty(),
         }
     }
 
@@ -108,7 +108,7 @@ impl NavigationMap {
                     position: node.position,
                 })
                 .collect(),
-            vehicle_lanes: VehicleLaneGraph::from_world(world),
+            roadway: RoadwayGraph::from_world(world),
         }
     }
 
@@ -121,7 +121,7 @@ impl NavigationMap {
         let origin = self.place(from)?;
         let destination = self.place(to)?;
         let plan = self
-            .vehicle_lanes
+            .roadway
             .lane_route_plan_between_nodes(origin.road_node, destination.road_node)?;
         let mut path = Vec::with_capacity(plan.node_ids.len() + 2);
         path.push(origin.position);
@@ -149,12 +149,12 @@ impl NavigationMap {
 }
 
 #[derive(Debug, Clone)]
-struct VehicleLaneGraph {
+struct RoadwayGraph {
     nodes: Vec<NavigationNode>,
-    edges: Vec<VehicleLaneGraphEdge>,
+    edges: Vec<RoadwayEdge>,
 }
 
-impl VehicleLaneGraph {
+impl RoadwayGraph {
     fn empty() -> Self {
         Self {
             nodes: Vec::new(),
@@ -183,16 +183,13 @@ impl VehicleLaneGraph {
                         .sum();
                     road.movement_graphs
                         .iter()
-                        .filter(|graph| graph.mode == MovementMode::Vehicle)
+                        .filter(|graph| graph.mode == MovementMode::Roadway)
                         .flat_map(move |graph| {
                             graph.edges.iter().filter_map(move |edge| {
-                                let MovementEdgeProfile::VehicleLane(profile) = &edge.profile
-                                else {
+                                let MovementEdgeProfile::Roadway(profile) = &edge.profile else {
                                     return None;
                                 };
-                                Some(VehicleLaneGraphEdge::from_movement_edge(
-                                    edge, profile, length,
-                                ))
+                                Some(RoadwayEdge::from_movement_edge(edge, profile, length))
                             })
                         })
                 })
@@ -210,13 +207,13 @@ impl VehicleLaneGraph {
             });
         }
 
-        let start = LaneRouteSearchState {
+        let start = RoadwayNode {
             node_id: from,
             previous_node_id: None,
             incoming_lane_index: None,
         };
         let path = self.dijkstra(start, |state| state.node_id == to)?;
-        let collapsed = collapse_lane_route_state_path(path.states);
+        let collapsed = collapse_roadway_node_path(path.nodes);
         let exit_lanes: Vec<u8> = collapsed
             .iter()
             .skip(1)
@@ -230,19 +227,16 @@ impl VehicleLaneGraph {
         })
     }
 
-    fn expand_lane_route_state(
-        &self,
-        state: LaneRouteSearchState,
-    ) -> Vec<GraphLink<LaneRouteSearchState>> {
+    fn roadway_edges_from(&self, state: RoadwayNode) -> Vec<GraphEdge<RoadwayNode>> {
         let mut candidates = Vec::new();
-        self.add_in_edge_lane_change_links(state, &mut candidates);
+        self.add_in_edge_lane_change_edges(state, &mut candidates);
 
         for edge in self.edges.iter().filter(|edge| edge.touches(state.node_id)) {
             let neighbor = edge.other(state.node_id);
             let turn_penalty = self.lane_route_turn_penalty_seconds(state, neighbor);
             for lane_index in self.candidate_outgoing_lane_indexes(state, neighbor, edge) {
-                candidates.push(GraphLink::new(
-                    LaneRouteSearchState {
+                candidates.push(GraphEdge::new(
+                    RoadwayNode {
                         node_id: neighbor,
                         previous_node_id: Some(state.node_id),
                         incoming_lane_index: Some(lane_index),
@@ -254,10 +248,10 @@ impl VehicleLaneGraph {
         candidates
     }
 
-    fn add_in_edge_lane_change_links(
+    fn add_in_edge_lane_change_edges(
         &self,
-        state: LaneRouteSearchState,
-        candidates: &mut Vec<GraphLink<LaneRouteSearchState>>,
+        state: RoadwayNode,
+        candidates: &mut Vec<GraphEdge<RoadwayNode>>,
     ) {
         let (Some(previous_node), Some(current_lane)) =
             (state.previous_node_id, state.incoming_lane_index)
@@ -271,8 +265,8 @@ impl VehicleLaneGraph {
             if lane_index == current_lane {
                 continue;
             }
-            candidates.push(GraphLink::new(
-                LaneRouteSearchState {
+            candidates.push(GraphEdge::new(
+                RoadwayNode {
                     incoming_lane_index: Some(lane_index),
                     ..state
                 },
@@ -284,9 +278,9 @@ impl VehicleLaneGraph {
 
     fn candidate_outgoing_lane_indexes(
         &self,
-        state: LaneRouteSearchState,
+        state: RoadwayNode,
         neighbor: RoadNodeId,
-        outgoing_edge: &VehicleLaneGraphEdge,
+        outgoing_edge: &RoadwayEdge,
     ) -> Vec<u8> {
         if state.previous_node_id.is_none() {
             return lane_range(outgoing_edge.lanes_per_direction);
@@ -363,7 +357,7 @@ impl VehicleLaneGraph {
 
     fn lane_turn_options(
         &self,
-        edge: &VehicleLaneGraphEdge,
+        edge: &RoadwayEdge,
         direction: EdgeTravelDirection,
         lane_index: u8,
     ) -> Vec<LaneTurn> {
@@ -403,11 +397,7 @@ impl VehicleLaneGraph {
         vec![LaneTurn::Straight]
     }
 
-    fn lane_route_turn_penalty_seconds(
-        &self,
-        state: LaneRouteSearchState,
-        neighbor: RoadNodeId,
-    ) -> f32 {
+    fn lane_route_turn_penalty_seconds(&self, state: RoadwayNode, neighbor: RoadNodeId) -> f32 {
         let Some(previous_node) = state.previous_node_id else {
             return 0.0;
         };
@@ -455,18 +445,18 @@ impl VehicleLaneGraph {
         self.nodes.get(id.0).filter(|node| node.id == id)
     }
 
-    fn edge_between(&self, from: RoadNodeId, to: RoadNodeId) -> Option<&VehicleLaneGraphEdge> {
+    fn edge_between(&self, from: RoadNodeId, to: RoadNodeId) -> Option<&RoadwayEdge> {
         self.edges
             .iter()
             .find(|edge| edge.touches(from) && edge.touches(to))
     }
 }
 
-impl Graph for VehicleLaneGraph {
-    type State = LaneRouteSearchState;
+impl Graph for RoadwayGraph {
+    type Node = RoadwayNode;
 
-    fn neighbors(&self, state: Self::State) -> Vec<GraphLink<Self::State>> {
-        self.expand_lane_route_state(state)
+    fn neighbors(&self, state: Self::Node) -> Vec<GraphEdge<Self::Node>> {
+        self.roadway_edges_from(state)
     }
 }
 
@@ -478,7 +468,7 @@ pub struct NavigationRoute {
 }
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
-struct LaneRouteSearchState {
+struct RoadwayNode {
     node_id: RoadNodeId,
     previous_node_id: Option<RoadNodeId>,
     incoming_lane_index: Option<u8>,
@@ -494,9 +484,9 @@ fn dedupe_positions(points: Vec<MapPosition>) -> Vec<MapPosition> {
     deduped
 }
 
-fn collapse_lane_route_state_path(states: Vec<LaneRouteSearchState>) -> Vec<LaneRouteSearchState> {
-    let mut collapsed: Vec<LaneRouteSearchState> = Vec::with_capacity(states.len());
-    for state in states {
+fn collapse_roadway_node_path(nodes: Vec<RoadwayNode>) -> Vec<RoadwayNode> {
+    let mut collapsed: Vec<RoadwayNode> = Vec::with_capacity(nodes.len());
+    for state in nodes {
         if let Some(previous) = collapsed.last_mut() {
             if previous.node_id == state.node_id
                 && previous.previous_node_id == state.previous_node_id
@@ -551,7 +541,7 @@ struct NavigationNode {
 }
 
 #[derive(Debug, Clone)]
-struct VehicleLaneGraphEdge {
+struct RoadwayEdge {
     from: RoadNodeId,
     to: RoadNodeId,
     lanes_per_direction: u8,
@@ -561,8 +551,8 @@ struct VehicleLaneGraphEdge {
     length: f32,
 }
 
-impl VehicleLaneGraphEdge {
-    fn from_movement_edge(edge: &MovementEdge, profile: &VehicleLaneProfile, length: f32) -> Self {
+impl RoadwayEdge {
+    fn from_movement_edge(edge: &MovementEdge, profile: &RoadwayProfile, length: f32) -> Self {
         Self {
             from: edge.from.road_node(),
             to: edge.to.road_node(),

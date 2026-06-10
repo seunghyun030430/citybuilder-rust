@@ -7,15 +7,15 @@ fn tiny_commute_city_has_a_source_of_truth_road_network() {
     assert_eq!(world.road_nodes.len(), 16);
     assert_eq!(world.road_edges.len(), 24);
     assert!(world.road_edges.iter().all(|edge| edge
-        .vehicle_lane_profile()
+        .roadway_profile()
         .is_some_and(|profile| profile.lanes_per_direction > 0)));
     assert!(world.road_edges.iter().all(|edge| edge
-        .vehicle_lane_profile()
+        .roadway_profile()
         .is_some_and(|profile| profile.speed_limit_kph > 0)));
     assert!(world
         .road_edges
         .iter()
-        .all(|edge| edge.vehicle_graph().is_some()));
+        .all(|edge| edge.roadway_graph().is_some()));
 }
 
 #[test]
